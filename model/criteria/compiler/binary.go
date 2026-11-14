@@ -5,6 +5,7 @@ import (
 	"github.com/viant/endly/model/criteria/eval"
 	"github.com/viant/toolbox"
 	"github.com/viant/toolbox/data"
+	"strconv"
 	"strings"
 )
 
@@ -77,6 +78,15 @@ func (b *binary) equal(state data.Map) (interface{}, bool, error) {
 		y = toolbox.AsString(y)
 	case int:
 		y = toolbox.AsInt(y)
+	case int64:
+		// Compare native JSON integers without a float64 round trip.
+		if integer, ok := y.(int); ok {
+			y = int64(integer)
+		} else if b.y.literal != nil && b.y.literal.Type == "numeric" {
+			if integer, err := strconv.ParseInt(b.y.literal.Value, 10, 64); err == nil {
+				y = integer
+			}
+		}
 	case float64:
 		y = toolbox.AsFloat(y)
 	case bool:
