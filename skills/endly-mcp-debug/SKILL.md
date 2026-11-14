@@ -20,6 +20,15 @@ description: Discover, run, rerun, pause, step, resume, and diagnose Endly workf
    by the same control runtime as the web API. Inspect fixture rows, action outputs
    and selected IDs rather than extracting credentials.
 
+When updating an artifact, do not reuse diagnostic/state output as write input:
+it is a redacted view, not lossless artifact serialization. Key/path redaction can
+also replace business metadata (for example, `authorizationScope`) with
+`[REDACTED]`. Use existing native shared-state references, authoritative source
+files, or API-provided opaque artifact bytes for mutations. Verify the complete
+intended diff against the authoritative source before writing, including fields
+outside the requested edit. Keep opaque credential payloads opaque and never copy
+credentials into public output.
+
 For a diagnostic rerun, use `debug: true` on runWorkflow. It pauses at a boundary.
 Poll `endly_getDebugState`, inspect the current step and state, then use
 `endly_debugCommand` with command `step`, `next`, `continue`, `pause` or `stop`.
