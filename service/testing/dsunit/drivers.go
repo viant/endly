@@ -10,6 +10,13 @@ import (
 )
 
 func init() {
+	baseFactory, err := dsc.GetManagerFactory(clickHouseDriver)
+	if err != nil {
+		panic(err)
+	}
+	dsc.RegisterManagerFactory(clickHouseDriver, clickHouseFactory{base: baseFactory})
+	dsc.RegisterDatastoreDialect(clickHouseDriver, clickHouseDialect{})
+
 	dsc.RegisterDatastoreDialect("sqlite", dsc.GetDatastoreDialect("sqlite3"))
 	dsc.RegisterDatastoreDialect("oracle", dsc.GetDatastoreDialect("ora"))
 	// Keep legacy DSUnit fixtures using sqlite3 working without a C toolchain.

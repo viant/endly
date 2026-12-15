@@ -34,6 +34,8 @@ type Request struct {
 	ResponseUdf       string                 `description:"user defined function in context.state key, i,e, protobuf to json"`
 	DataSource        string                 `description:"variable input: response or response.body by default"`
 	Expect            map[string]interface{} `description:"desired http response"`
+
+	RetryConnectionRefused bool `description:"retry refused connections within the Repeat limit"`
 }
 
 // Clone substitute request data with matching context map state.
@@ -54,6 +56,8 @@ func (r *Request) Clone(context *endly.Context) *Request {
 		RequestUdf:        r.RequestUdf,
 		ResponseUdf:       r.ResponseUdf,
 		DataSource:        r.DataSource,
+
+		RetryConnectionRefused: r.RetryConnectionRefused,
 	}
 }
 

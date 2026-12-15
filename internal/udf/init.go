@@ -25,6 +25,7 @@ func init() {
 	endly.UdfRegistryProvider["CsvReader"] = NewCsvReader
 
 	endly.PredefinedUdfs["IsJSON"] = buildin.IsJSON
+	endly.PredefinedUdfs["InspectXLSX"] = buildin.InspectXLSX
 	endly.PredefinedUdfs["WorkingDirectory"] = buildin.WorkingDirectory
 	endly.PredefinedUdfs["Pwd"] = buildin.WorkingDirectory
 	endly.PredefinedUdfs["HasResource"] = buildin.HasResource
