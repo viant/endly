@@ -7,6 +7,7 @@ require (
 	cloud.google.com/go/firestore v1.22.0 // indirect
 	cloud.google.com/go/pubsub v1.50.2
 	firebase.google.com/go v3.13.0+incompatible // indirect
+	github.com/ClickHouse/clickhouse-go/v2 v2.45.0
 	github.com/MichaelS11/go-cql-driver v0.1.1
 	github.com/Microsoft/go-winio v0.6.2 // indirect
 	github.com/adrianwit/dyndb v0.2.1-0.20221210015531-e4c4fdf40805
@@ -17,7 +18,7 @@ require (
 	github.com/aws/aws-lambda-go v1.31.0
 	github.com/aws/aws-sdk-go v1.55.5
 	github.com/docker/docker v28.5.2+incompatible
-	github.com/docker/go-connections v0.5.0
+	github.com/docker/go-connections v0.6.0
 	github.com/docker/go-units v0.5.0 // indirect
 	github.com/emersion/go-smtp v0.11.1
 	github.com/globalsign/mgo v0.0.0-20181015135952-eeefdecb41b8 // indirect
@@ -27,9 +28,9 @@ require (
 	github.com/gomarkdown/markdown v0.0.0-20220310201231-552c6011c0b8
 	github.com/google/gops v0.3.23
 	github.com/google/uuid v1.6.0
-	github.com/gorilla/websocket v1.4.0
+	github.com/gorilla/websocket v1.4.2
 	github.com/jhump/protoreflect v1.15.6
-	github.com/klauspost/compress v1.18.0 // indirect
+	github.com/klauspost/compress v1.18.3 // indirect
 	github.com/klauspost/pgzip v1.2.5
 	github.com/lib/pq v1.10.6
 	github.com/linkedin/goavro v2.1.0+incompatible
@@ -39,7 +40,7 @@ require (
 	github.com/morikuni/aec v1.0.0 // indirect
 	github.com/nlopes/slack v0.5.1-0.20190214144636-e73b432e20b0
 	github.com/opencontainers/go-digest v1.0.0 // indirect
-	github.com/opencontainers/image-spec v1.0.2
+	github.com/opencontainers/image-spec v1.1.1
 	github.com/pkg/errors v0.9.1
 	github.com/satori/go.uuid v1.2.1-0.20181028125025-b2ce2384e17b
 	github.com/segmentio/kafka-go v0.3.4
@@ -77,6 +78,7 @@ require (
 	github.com/viant/gosh v0.3.1-0.20261013193746-35150777a1dc
 	github.com/viant/parsly v0.3.3
 	github.com/viant/sqlx v0.26.1-0.20261020143731-b6b291346945
+	github.com/xuri/excelize/v2 v2.8.0
 	github.com/viant/toolbox v0.39.1-0.20261021204653-94cd583a4f4a
 	github.com/viant/xdatly/handler v0.0.0-20250418144853-029d9a05ae20
 	github.com/viant/xdatly/types/core v0.0.0-20250307183722-8c84fc717b52
@@ -88,6 +90,18 @@ require (
 )
 
 require github.com/sijms/go-ora/v2 v2.9.0
+
+require (
+	github.com/ClickHouse/ch-go v0.71.0 // indirect
+	github.com/andybalholm/brotli v1.2.0 // indirect
+	github.com/go-faster/city v1.0.1 // indirect
+	github.com/go-faster/errors v0.7.1 // indirect
+	github.com/paulmach/orb v0.12.0 // indirect
+	github.com/pierrec/lz4/v4 v4.1.35 // indirect
+	github.com/segmentio/asm v1.2.1 // indirect
+	github.com/shopspring/decimal v1.4.0 // indirect
+	go.yaml.in/yaml/v3 v3.0.5 // indirect
+)
 
 require (
 	github.com/dustin/go-humanize v1.0.1 // indirect
@@ -222,7 +236,6 @@ require (
 	github.com/viant/xunsafe v0.11.0 // indirect
 	github.com/xanzy/ssh-agent v0.2.1 // indirect
 	github.com/xuri/efp v0.0.0-20230802181842-ad255f2331ca // indirect
-	github.com/xuri/excelize/v2 v2.8.0 // indirect
 	github.com/xuri/nfp v0.0.0-20230819163627-dc951e3ffe1a // indirect
 	go.opencensus.io v0.24.0 // indirect
 	go.opentelemetry.io/auto/sdk v1.2.1 // indirect

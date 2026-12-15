@@ -123,10 +123,16 @@ Simply repeat 10 times post request
 
 Repeat till test host status is 'READY', keep testing for status no more than 150 times with 2 second sleep.
 
+For a server readiness probe, set `RetryConnectionRefused: true` to retry
+refused connections using the request's `Repeat` and `ThinkTimeMs` settings.
+
 
 <a name="udf"></a>
 **User defined function transformation**
 
+Set `ResponseUdf: InspectXLSX` to expose an XLSX response as JSON with
+`format`, `sheetCount`, ordered `sheets`, and `rows` keyed by sheet name.
+Text responses pass through so the same request can poll a pending export.
 
 ```go
     registerUDF, err := udf.NewRegisterRequestFromURL("udf.json")
