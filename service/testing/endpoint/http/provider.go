@@ -67,11 +67,24 @@ func stripProtoAndHost(URL string) string {
 }
 
 func buildKeyValue(keys []string, request interface{}) (string, error) {
+	return new(requestIndex).key(keys, request)
+}
+
+// The correlation ID belongs to this request, never to the shared replay cursor.
+type requestIndex struct {
+	jsonRPC bool
+	id      []byte
+}
+
+func (idx *requestIndex) key(keys []string, request interface{}) (string, error) {
 	var values = make([]string, 0)
 	for _, key := range keys {
 		provider, has := HTTPRequestKeyProviders[key]
 		if !has {
-			if strings.HasPrefix(key, "Header.") {
+			if key == JSONRPCKey {
+				idx.jsonRPC = true
+				provider = idx.jsonRPCKey
+			} else if strings.HasPrefix(key, "Header.") {
 				provider = HeaderProvider(strings.TrimPrefix(key, "Header."))
 			} else {
 				return "", fmt.Errorf("unsupported key: %v, available, [%v]", key, strings.Join(toolbox.MapKeysToStringSlice(HTTPRequestKeyProviders), ","))
@@ -79,7 +92,7 @@ func buildKeyValue(keys []string, request interface{}) (string, error) {
 		}
 		value, err := provider(request)
 		if err != nil {
-			return "", fmt.Errorf("unable to get value for %v, %v", key, err)
+			return "", fmt.Errorf("unable to get value for %v: %w", key, err)
 		}
 		values = append(values, value)
 	}

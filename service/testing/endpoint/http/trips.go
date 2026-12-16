@@ -2,8 +2,10 @@ package http
 
 import (
 	"fmt"
-	"github.com/viant/toolbox/bridge"
+	"slices"
 	"sync"
+
+	"github.com/viant/toolbox/bridge"
 )
 
 // HTTPServerTrips represents http trips
@@ -25,10 +27,11 @@ func (t *HTTPServerTrips) loadTripsIfNeeded(reqTemplate string, respTemplate str
 		if len(httpTrips) == 0 {
 			return fmt.Errorf("http capautre directory was empty %v", t.BaseDirectory)
 		}
-		for _, trip := range httpTrips {
-			key, err := buildKeyValue(t.IndexKeys, trip.Request)
+		for i, trip := range httpTrips {
+			var idx requestIndex
+			key, err := idx.key(t.IndexKeys, trip.Request)
 			if err != nil {
-				return fmt.Errorf("failed to build request key: %v, %v", trip.Request.URL, err)
+				return fmt.Errorf("failed to build request key for recording %d: %w", i, err)
 			}
 
 			if _, has := t.Trips[key]; !has {
@@ -37,7 +40,15 @@ func (t *HTTPServerTrips) loadTripsIfNeeded(reqTemplate string, respTemplate str
 					Responses: make([]*bridge.HttpResponse, 0),
 				}
 			}
-			t.Trips[key].Responses = append(t.Trips[key].Responses, trip.Response)
+			group := t.Trips[key]
+			if idx.jsonRPC {
+				reply, err := prepareRPCResponse(trip.Response.Body, idx.id != nil)
+				if err != nil {
+					return fmt.Errorf("invalid JSON-RPC response for recording %d: %w", i, err)
+				}
+				group.rpcBodies = append(group.rpcBodies, reply)
+			}
+			group.Responses = append(group.Responses, trip.Response)
 		}
 	}
 	return nil
@@ -45,6 +56,10 @@ func (t *HTTPServerTrips) loadTripsIfNeeded(reqTemplate string, respTemplate str
 
 // Init initialises trips
 func (t *HTTPServerTrips) Init(requestTemplate string, respTemplate string) error {
+	if i := slices.Index(t.IndexKeys, JSONRPCKey); i >= 0 &&
+		(slices.Contains(t.IndexKeys, BodyKey) || slices.Contains(t.IndexKeys[i+1:], JSONRPCKey)) {
+		return fmt.Errorf("JSONRPC must be the only body index")
+	}
 	if t.Mutex == nil {
 		t.Mutex = &sync.Mutex{}
 	}

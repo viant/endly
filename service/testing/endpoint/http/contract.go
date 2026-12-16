@@ -14,7 +14,7 @@ type ListenRequest struct {
 	RequestTemplate  string   `description:"request file loading template, default: %02d-req.json"`
 	ResponseTemplate string   `description:"response file loading template, default: %02d-resp.json"`
 	BaseDirectory    string   `required:"true" description:"location with replay files (could be generate by https://github.com/viant/toolbox/blob/master/bridge/http_bridge_recording_util.go#L81"`
-	IndexKeys        []string `description:"recorded requests matching keys, by default: Method,URL,Body,Cookie,Content-Type"`
+	IndexKeys        []string `description:"recorded request matching keys, default Method,URL,Body,Cookie,Content-Type. Use JSONRPC instead of Body to correlate JSON-RPC 2.0 IDs"`
 }
 
 // ListenResponse represents HTTP endpoint listen response with indexed trips

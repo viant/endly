@@ -82,6 +82,30 @@ Start your workflow
 endly -r=inline -m=true
 ```
 
+### JSON-RPC replay
+
+Use the `JSONRPC` index when each call supplies a new correlation ID.
+
+```yaml
+action: http/endpoint:listen
+host: 127.0.0.1
+port: 8080
+baseDirectory: /rpc_recordings/
+indexKeys: [Method, URL, JSONRPC]
+rotate: false
+```
+
+Each request must be one JSON-RPC 2.0 object. Matching ignores whitespace,
+object member order and the value of the top-level `id`. The method, parameters,
+array order, nested IDs and other members still participate. Calls sharing a key
+consume the recorded responses in order. Endly replaces the top-level response
+ID with the caller's exact JSON token, including in error responses.
+
+Record notifications without an ID and with an empty response body, such as
+HTTP 202. An explicit `null` ID is a call. A malformed request returns 400 and
+an unmatched request returns 404. Neither consumes a response. Use only one
+body index, either `Body` or `JSONRPC`. The default matching keys are unchanged.
+
 ### Identity-provider mocks
 
 `indexKeys: [Method, URL, Header.Authorization]` matches separate identities

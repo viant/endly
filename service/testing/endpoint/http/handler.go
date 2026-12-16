@@ -39,8 +39,13 @@ func getServerHandler(httpServer *http.Server, httpHandler *httpHandler, trips *
 			return
 		}
 
-		var key, err = buildKeyValue(trips.IndexKeys, request)
+		var idx requestIndex
+		key, err := idx.key(trips.IndexKeys, request)
 		if err != nil {
+			if idx.jsonRPC {
+				http.Error(writer, "invalid JSON-RPC request", http.StatusBadRequest)
+				return
+			}
 			http.Error(writer, fmt.Sprintf("%v", err), http.StatusInternalServerError)
 			return
 		}
@@ -58,13 +63,25 @@ func getServerHandler(httpServer *http.Server, httpHandler *httpHandler, trips *
 			}
 			index = 0
 		}
-		responses.Index = index + 1
-
 		response := responses.Responses[index]
+		var body []byte
+		if idx.jsonRPC {
+			if int(index) >= len(responses.rpcBodies) {
+				http.Error(writer, "unprepared JSON-RPC recording", http.StatusInternalServerError)
+				return
+			}
+			body = responses.rpcBodies[index].bind(idx.id)
+		} else if response.Body != "" {
+			body, _ = util.FromPayload(response.Body)
+		}
+		responses.Index = index + 1
 		for k, headerValues := range response.Header {
 			for _, headerValue := range headerValues {
 				writer.Header().Set(k, headerValue)
 			}
+		}
+		if idx.jsonRPC {
+			writer.Header().Del("Content-Length")
 		}
 
 		if delay := time.Duration(atomic.LoadInt64(&httpHandler.thinkTime)); delay > 0 {
@@ -77,8 +94,7 @@ func getServerHandler(httpServer *http.Server, httpHandler *httpHandler, trips *
 			}
 		}
 		writer.WriteHeader(response.Code)
-		if response.Body != "" {
-			var body, _ = util.FromPayload(response.Body)
+		if len(body) > 0 {
 			_, err = writer.Write(body)
 			if err != nil {
 				log.Print(err)
