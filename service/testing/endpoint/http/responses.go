@@ -7,4 +7,5 @@ type HTTPResponses struct {
 	Request   *bridge.HttpRequest
 	Responses []*bridge.HttpResponse
 	Index     uint32
+	rpcBodies []rpcResponse
 }

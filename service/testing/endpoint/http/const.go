@@ -11,6 +11,8 @@ const (
 	MethodKey = "Method"
 	//BodyKey represents http body key
 	BodyKey = "Body"
+	// JSONRPCKey matches a JSON-RPC request independently of its top-level ID.
+	JSONRPCKey = "JSONRPC"
 
 	//DefaultRequestTemplate request template
 	DefaultRequestTemplate = "%02d-req.json"
