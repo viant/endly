@@ -53,6 +53,9 @@ func normalizeKVPairs(source interface{}) (interface{}, error) {
 	if object, ok := source.(yaml.MapSlice); ok && len(object) == 0 {
 		return map[string]interface{}{}, nil
 	}
+	if _, binary := source.([]byte); binary {
+		return source, nil
+	}
 	if toolbox.IsSlice(source) && len(toolbox.AsSlice(source)) == 0 {
 		return source, nil
 	}

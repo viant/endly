@@ -79,7 +79,7 @@ require (
 	github.com/viant/parsly v0.3.3
 	github.com/viant/sqlx v0.26.1-0.20261020143731-b6b291346945
 	github.com/xuri/excelize/v2 v2.8.0
-	github.com/viant/toolbox v0.39.1-0.20261021204653-94cd583a4f4a
+	github.com/viant/toolbox v0.39.1-0.20261127225347-1cf2c7d94824
 	github.com/viant/xdatly/handler v0.0.0-20250418144853-029d9a05ae20
 	github.com/viant/xdatly/types/core v0.0.0-20250307183722-8c84fc717b52
 	github.com/viant/xdatly/types/custom v0.0.0-20240904221257-06e43f22d5f0
