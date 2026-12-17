@@ -113,6 +113,36 @@ func TestListToolsAndCall(t *testing.T) {
 	}
 }
 
+func TestListToolsWithNullableObjectProperty(t *testing.T) {
+	server := mockServer(t, func(w http.ResponseWriter, _ *http.Request, method string, _ map[string]interface{}) {
+		if method != schema.MethodToolsList {
+			t.Errorf("unexpected method %q", method)
+			return
+		}
+		w.(responseWriter).result(json.RawMessage(`{
+			"tools": [{"name": "windows/validate", "inputSchema": {
+				"type": "object",
+				"additionalProperties": false,
+				"properties": {"desktopBase": {"type": ["object", "null"]}}
+			}}],
+			"resultType": "complete", "cacheScope": "private", "ttlMs": 0
+		}`))
+	})
+	defer server.Close()
+
+	list, err := New().(*service).listTools(&endly.Context{}, &ListToolsRequest{Request: Request{URL: server.URL}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(list.Tools) != 1 {
+		t.Fatalf("tools = %#v", list.Tools)
+	}
+	types, ok := list.Tools[0].InputSchema.Properties["desktopBase"]["type"].([]interface{})
+	if !ok || len(types) != 2 || types[0] != "object" || types[1] != "null" {
+		t.Fatalf("desktopBase type = %#v", types)
+	}
+}
+
 func TestCallIsErrorPreservesResult(t *testing.T) {
 	server := mockServer(t, func(w http.ResponseWriter, _ *http.Request, method string, _ map[string]interface{}) {
 		if method != schema.MethodToolsCall {

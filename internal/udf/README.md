@@ -138,6 +138,23 @@ compare bare JSON strings structurally. For exact text comparison, use
 `actual: definition:${actualJSON}` and `expect: definition:${expectedJSON}`
 after staging each text with `AsString`, or compare the base64 form. Do not pass serialized code back through a string-template upload.
 
+### JSON object downloads
+
+Use `AsJSONMap` for JSON plans that require exact array and object shapes.
+It accepts text or bytes containing one JSON object, keeps nested `[]`, `{}`
+and `null` distinct, and preserves 64-bit integer IDs during workflow expansion.
+Fractional and exponent values use `float64`.
+Existing JSON and YAML workflows can continue using `AsMap`.
+
+```yaml
+pipeline:
+  load:
+    action: storage:download
+    source: {URL: plan.json}
+    destKey: plan
+    udf: AsJSONMap
+```
+
 ### JSON Lines captures
 
 `$LoadJSONLines('capture.jsonl')` always returns a collection, including zero or

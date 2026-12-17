@@ -218,9 +218,9 @@ require (
 	github.com/viant/godiff v0.4.1 // indirect
 	github.com/viant/govalidator v0.3.1 // indirect
 	github.com/viant/igo v0.2.1 // indirect
-	github.com/viant/jsonrpc v0.24.0
-	github.com/viant/mcp v0.24.0
-	github.com/viant/mcp-protocol v0.19.0
+	github.com/viant/jsonrpc v0.25.1-0.20261017043720-5809a36c92af
+	github.com/viant/mcp v0.24.1
+	github.com/viant/mcp-protocol v0.19.1
 	github.com/viant/pgo v0.11.0 // indirect
 	github.com/viant/sqlparser v0.13.1-0.20261005175605-18369aade19d // indirect
 	github.com/viant/structology v0.10.1-0.20261020182740-3fac6f36235c // indirect
