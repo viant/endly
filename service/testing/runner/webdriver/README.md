@@ -213,6 +213,43 @@ failureArtifacts:
 
 The resulting `RunResponse.failures` entries contain the generated PNG, HTML, and JSON metadata URLs plus any capture errors. `includeCapture` uses the existing capture buffer, so start capture before the run when console or network evidence is required.
 
+### Read browser timings
+
+`webdriver:performance` reads User Timing measures for the current page and
+optionally includes Resource Timing entries. Use the previous snapshot's
+`TimeOrigin` and `NowMs` to measure an interaction. A navigation between
+snapshots changes the time origin and fails the comparison.
+
+```yaml
+pipeline:
+  before:
+    action: webdriver:performance
+    sessionID: item-a
+  click:
+    action: webdriver:run
+    sessionID: item-a
+    commands:
+      - page.getByRole("button", "Save").click()
+  after:
+    action: webdriver:performance
+    sessionID: item-a
+    timeOrigin: $before.TimeOrigin
+    sinceMs: $before.NowMs
+    namePrefix: 'operation.'
+    detailFields: [kind, outcome]
+    matchDetail: {kind: write}
+    minMatches: 1
+    timeoutMs: 3000
+    includeResources: true
+```
+
+`Measures` includes all entries matching the prefix and start time.
+`matchDetail` only restricts the count in `Matches`, so a caller can also
+assert the absence of unexpected measures. The timeout defaults to an
+immediate check. `ElapsedMs` measures the interval from `sinceMs` to the
+snapshot. Select non-sensitive scalar detail fields only. Resource paths
+exclude query strings and fragments.
+
 ### Run parallel sessions in one headless Chrome
 
 Start a dedicated Chrome with a temporary profile and a loopback debugging

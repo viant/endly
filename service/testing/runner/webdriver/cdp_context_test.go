@@ -121,6 +121,35 @@ func TestIsolatedSessionsLive(t *testing.T) {
 	err1, err2 := <-results, <-results
 	require.NoError(t, err1)
 	require.NoError(t, err2)
+	t.Run("scoped performance", func(t *testing.T) {
+		before, err := svc.performance(ctx, &PerformanceRequest{SessionID: "a"})
+		require.NoError(t, err)
+		_, err = a.ExecuteScript(`performance.measure("test.load", {start:performance.now(), detail:{kind:"read", extra:"private"}});
+			return fetch("/resource?omit=private").then(r => r.text())`, nil)
+		require.NoError(t, err)
+		req := &PerformanceRequest{SessionID: "a", NamePrefix: "test.", DetailFields: []string{"kind"},
+			IncludeResources: true, TimeOrigin: before.TimeOrigin, SinceMs: before.NowMs,
+			MinMatches: 1, MatchDetail: map[string]string{"kind": "read"}, TimeoutMs: 500}
+		var after *PerformanceResponse
+		require.Eventually(t, func() bool {
+			after, err = svc.performance(ctx, req)
+			return err == nil && len(after.Resources) > 0
+		}, 2*time.Second, 10*time.Millisecond)
+		require.Len(t, after.Measures, 1)
+		require.Equal(t, "read", after.Measures[0]["detail"].(map[string]interface{})["kind"])
+		evidence, err := json.Marshal(after)
+		require.NoError(t, err)
+		require.Contains(t, string(evidence), "/resource")
+		require.NotContains(t, string(evidence), "private")
+		other, err := svc.performance(ctx, &PerformanceRequest{SessionID: "b", NamePrefix: "test."})
+		require.NoError(t, err)
+		require.Empty(t, other.Measures)
+		_, err = svc.performance(ctx, &PerformanceRequest{SessionID: "b", NamePrefix: "test.", MinMatches: 1})
+		require.ErrorContains(t, err, "expected at least")
+		req.TimeOrigin++
+		_, err = svc.performance(ctx, req)
+		require.ErrorContains(t, err, "origin changed")
+	})
 	check := func(driver *directCDPDriver, name, other, dir string) {
 		t.Helper()
 		cookie, err := driver.GetCookie("account")
@@ -199,10 +228,18 @@ func TestIsolatedSessionsLive(t *testing.T) {
     commands:
       - page.goto("%s/job-%s")
       - expect(page).toHaveTitle("job-%s", 3000)
+  timing:
+    action: webdriver:performance
+    sessionID: %s
+  interval:
+    action: webdriver:performance
+    sessionID: %s
+    timeOrigin: $timing.TimeOrigin
+    sinceMs: $timing.NowMs
   defer:
     action: webdriver:close
     sessionID: %s
-`, name, address, name, server.URL, name, name, name)
+`, name, address, name, server.URL, name, name, name, name, name)
 		require.NoError(t, os.WriteFile(child, []byte(body), 0600))
 		parent += fmt.Sprintf("    %s:\n      action: workflow:run\n      URL: %s\n      ':async': true\n      failOnAssertion: true\n", name, child)
 	}

@@ -1196,6 +1196,15 @@ func registerSessionCleanup(context *endly.Context, session *Session) {
 
 func (s *service) registerRoutes() {
 	s.Register(&endly.Route{
+		Action:           "performance",
+		RequestInfo:      &endly.ActionInfo{Description: "Read the active document's User Timing measures and optional resource timings"},
+		RequestProvider:  func() interface{} { return &PerformanceRequest{} },
+		ResponseProvider: func() interface{} { return &PerformanceResponse{} },
+		Handler: func(ctx *endly.Context, input interface{}) (interface{}, error) {
+			return s.performance(ctx, input.(*PerformanceRequest))
+		},
+	})
+	s.Register(&endly.Route{
 		Action: "start",
 		RequestInfo: &endly.ActionInfo{
 			Description: "start selenium server",
