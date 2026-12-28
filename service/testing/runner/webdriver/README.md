@@ -213,6 +213,38 @@ failureArtifacts:
 
 The resulting `RunResponse.failures` entries contain the generated PNG, HTML, and JSON metadata URLs plus any capture errors. `includeCapture` uses the existing capture buffer, so start capture before the run when console or network evidence is required.
 
+### Run parallel sessions in one headless Chrome
+
+Start a dedicated Chrome with a temporary profile and a loopback debugging
+endpoint. Give each concurrent workflow a unique `sessionID` and use
+`isolatedContext: true` for every session on that endpoint.
+
+```yaml
+pipeline:
+  open:
+    action: webdriver:open
+    sessionID: item-a
+    debuggerAddress: 127.0.0.1:9222
+    directCDP: true
+    isolatedContext: true
+  navigate:
+    action: webdriver:run
+    sessionID: item-a
+    commands:
+      - page.goto("https://example.org")
+  defer:
+    action: webdriver:close
+    sessionID: item-a
+```
+
+Each open returns a fresh `BrowserContextID` and creates a page with its own
+context's cookies and storage. Tab operations stay inside that context.
+Closing the session disposes of its pages and leaves the browser running.
+Downloads are denied by default. To enable them, pass a unique absolute
+`downloadDir` on open. Give each session separate capture and artifact paths.
+Use trusted workflows only. An unscoped client on the same debugging endpoint
+can access browser-wide state.
+
 ### Attach to an existing Chrome
 
 Endly can control tabs in a Chrome instance that was started with an authorized remote-debugging endpoint. A normally launched Chrome cannot be adopted after startup; start a dedicated browser profile with a remote-debugging port, and keep that port bound to a trusted interface.

@@ -491,6 +491,10 @@ func (p *Inlined) buildWorkflowNodes(name string, source interface{}, parentTask
 			nodeAttributes[textKey] = value
 		}
 		flagAsMultiActionIfMatched(textKey, task, value)
+		if textKey == "asynclimit" {
+			task.AsyncLimit = toolbox.AsString(value)
+			return true
+		}
 		if value == nil || !toolbox.IsSlice(value) {
 			return true
 		}

@@ -355,6 +355,9 @@ func (c *Context) Close() {
 //MakeAsyncSafe makes this contex async safe
 
 func (c *Context) MakeAsyncSafe() *msg.Events {
+	// Cloned contexts inherit a pointer to the parent's deferred functions.
+	// Give each parallel action its own cleanup list.
+	c.Context.Remove(deferFunctionsKey)
 	for k := range c.AsyncUnsafeKeys {
 		c.Context.Remove(k)
 	}

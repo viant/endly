@@ -149,13 +149,21 @@ func (s *service) run(context *endly.Context, request *RunRequest) (response *Ru
 		session, hasSession = lookupSession(context, request.SessionID)
 	}
 
-	if !hasSession || session.driver == nil {
+	needsOpen := !hasSession
+	if hasSession {
+		session.mu.Lock()
+		needsOpen = session.driver == nil
+		session.mu.Unlock()
+	}
+	if needsOpen {
 		openResponse, err := s.openSession(context, &OpenSessionRequest{
 			Remote:           request.RemoteSelenium,
 			Browser:          request.Browser,
 			SessionID:        request.SessionID,
 			DebuggerAddress:  request.DebuggerAddress,
 			DirectCDP:        request.DirectCDP,
+			IsolatedContext:  request.IsolatedContext,
+			DownloadDir:      request.DownloadDir,
 			PageLoadStrategy: request.PageLoadStrategy,
 			BlockedURLs:      request.BlockedURLs,
 		})
@@ -166,11 +174,17 @@ func (s *service) run(context *endly.Context, request *RunRequest) (response *Ru
 		session, _ = lookupSession(context, request.SessionID)
 	}
 	response.SessionID = request.SessionID
-	response.Backend = session.Backend
 	endLock := startInteractionPhase(timings, "session.lock")
 	session.mu.Lock()
 	endLock()
 	defer session.mu.Unlock()
+	if session.driver == nil {
+		return response, fmt.Errorf("webdriver session %s closed", request.SessionID)
+	}
+	if request.IsolatedContext && session.BrowserContextID == "" {
+		return response, fmt.Errorf("session %s is not isolated", request.SessionID)
+	}
+	response.Backend = session.Backend
 	session.timings = timings
 	if direct, ok := session.driver.(*directCDPDriver); ok {
 		direct.timings.Store(timings)
@@ -851,6 +865,7 @@ func (s *service) open(context *endly.Context, request *OpenSessionRequest) (*Op
 		return nil, err
 	}
 	response.SessionID = seleniumSession.SessionID
+	response.BrowserContextID = seleniumSession.BrowserContextID
 	response.Attached = seleniumSession.Attached
 	response.Backend = seleniumSession.Backend
 	return response, nil
@@ -866,8 +881,7 @@ func (s *service) close(context *endly.Context, request *CloseSessionRequest) (*
 	}
 	session.mu.Lock()
 	defer session.mu.Unlock()
-	session.Close()
-	return response, err
+	return response, session.closeSession()
 }
 
 func (s *service) deployServerIfNeeded(context *endly.Context, request *StartRequest, target *location.Resource) (*StartResponse, error) {
@@ -1046,19 +1060,22 @@ func (s *service) session(context *endly.Context, sessionID string) (*Session, e
 }
 
 func (s *service) openSession(context *endly.Context, request *OpenSessionRequest) (*Session, error) {
+	if err := checkIsolation(request.IsolatedContext, request.DirectCDP, request.DebuggerAddress, request.SessionID, request.DownloadDir); err != nil {
+		return nil, err
+	}
 	ensureOpenSessionDefaults(request)
 	sessionID := request.SessionID
 	session, ok := lookupSession(context, sessionID)
 	if request.DirectCDP {
-		if !ok {
-			session = &Session{SessionID: sessionID, Browser: ChromeBrowser}
-			putSession(context, sessionID, session)
-		}
+		session = directSession(context, sessionID)
 		registerSessionCleanup(context, session)
 		session.mu.Lock()
 		defer session.mu.Unlock()
+		if session.driver != nil && (request.IsolatedContext || session.BrowserContextID != "") {
+			return nil, fmt.Errorf("session %s is in use, close it first", sessionID)
+		}
 		session.Close()
-		driver, err := newDirectCDPDriver(request.DebuggerAddress)
+		driver, err := connectCDP(context.Background(), request.DebuggerAddress, request.IsolatedContext, request.DownloadDir)
 		if err != nil {
 			return nil, fmt.Errorf("connect direct CDP at %s: %w", request.DebuggerAddress, err)
 		}
@@ -1074,8 +1091,10 @@ func (s *service) openSession(context *endly.Context, request *OpenSessionReques
 		session.Attached = true
 		session.Backend = "cdp"
 		session.CDPRemote = driver.address
+		if driver.isolated != nil {
+			session.BrowserContextID = driver.isolated.id
+		}
 		session.DriverSessionID = driver.SessionID()
-		putSession(context, sessionID, session)
 		return session, nil
 	}
 	if !ok {
@@ -1088,6 +1107,9 @@ func (s *service) openSession(context *endly.Context, request *OpenSessionReques
 	registerSessionCleanup(context, session)
 	session.mu.Lock()
 	defer session.mu.Unlock()
+	if session.BrowserContextID != "" {
+		return nil, fmt.Errorf("session %s is isolated, close it first", sessionID)
+	}
 	if session.driver != nil {
 		_ = session.driver.Quit()
 		session.driver = nil
@@ -1163,6 +1185,8 @@ func registerSessionCleanup(context *endly.Context, session *Session) {
 	}
 	session.cleanupRegistered = true
 	session.mu.Unlock()
+	sessionStoreInit.Lock()
+	defer sessionStoreInit.Unlock()
 	context.Deffer(func() {
 		session.mu.Lock()
 		session.Close()

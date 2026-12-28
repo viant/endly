@@ -55,6 +55,17 @@ type directCDPConnection struct {
 }
 
 func newDirectCDPConnection(websocketURL string) (*directCDPConnection, error) {
+	result, err := dialCDP(websocketURL)
+	if err != nil {
+		return nil, err
+	}
+	for _, method := range []string{"Page.enable", "Runtime.enable", "Network.enable"} {
+		_, _ = result.command(context.Background(), method, map[string]interface{}{})
+	}
+	return result, nil
+}
+
+func dialCDP(websocketURL string) (*directCDPConnection, error) {
 	conn, _, err := websocket.DefaultDialer.Dial(websocketURL, nil)
 	if err != nil {
 		return nil, err
@@ -65,9 +76,6 @@ func newDirectCDPConnection(websocketURL string) (*directCDPConnection, error) {
 		closed:  make(chan struct{}),
 	}
 	go result.readLoop()
-	for _, method := range []string{"Page.enable", "Runtime.enable", "Network.enable"} {
-		_, _ = result.command(context.Background(), method, map[string]interface{}{})
-	}
 	return result, nil
 }
 
@@ -229,7 +237,8 @@ func (c *directCDPConnection) close() {
 }
 
 type directCDPDriver struct {
-	timings atomic.Pointer[interactionTimings]
+	isolated *browserContext
+	timings  atomic.Pointer[interactionTimings]
 	selenium.WebDriver
 	address          string
 	client           *http.Client
@@ -244,6 +253,10 @@ type directCDPDriver struct {
 }
 
 func newDirectCDPDriver(address string) (*directCDPDriver, error) {
+	return connectCDP(context.Background(), address, false, "")
+}
+
+func connectCDP(ctx context.Context, address string, isolated bool, downloadDir string) (*directCDPDriver, error) {
 	address = strings.TrimSpace(address)
 	if address == "" {
 		return nil, errors.New("debuggerAddress was empty")
@@ -259,19 +272,30 @@ func newDirectCDPDriver(address string) (*directCDPDriver, error) {
 		connections:     make(map[string]*directCDPConnection),
 		pageLoadTimeout: 45 * time.Second,
 	}
+	if isolated {
+		if err := result.createContext(ctx, downloadDir); err != nil {
+			return nil, err
+		}
+	}
 	if err := result.refreshTargets(); err != nil {
+		_ = result.Quit()
 		return nil, err
 	}
 	if result.current == "" {
+		_ = result.Quit()
 		return nil, errors.New("no controllable page targets were found")
 	}
 	if _, err := result.currentConnection(); err != nil {
+		_ = result.Quit()
 		return nil, err
 	}
 	return result, nil
 }
 
 func (d *directCDPDriver) refreshTargets() error {
+	if d.isolated != nil {
+		return d.refreshContextTargets()
+	}
 	request, err := http.NewRequest(http.MethodGet, d.address+"/json/list", nil)
 	if err != nil {
 		return err
@@ -327,6 +351,11 @@ func (d *directCDPDriver) currentConnection() (*directCDPConnection, error) {
 		return nil, err
 	}
 	d.mu.Lock()
+	if d.isolated != nil && d.targets[target.ID] == nil {
+		d.mu.Unlock()
+		created.close()
+		return nil, errors.New("Chrome page no longer belongs to the session")
+	}
 	if existing := d.connections[target.ID]; existing != nil {
 		d.mu.Unlock()
 		created.close()
@@ -526,6 +555,15 @@ func (d *directCDPDriver) StopLoading() error {
 }
 
 func (d *directCDPDriver) CDPCommand(method string, params map[string]interface{}) (json.RawMessage, error) {
+	if d.isolated != nil {
+		switch method {
+		case "Browser.setDownloadBehavior", "Page.setDownloadBehavior":
+			return nil, errors.New("use downloadDir when opening an isolated session")
+		}
+		if strings.HasPrefix(method, "Browser.") || strings.HasPrefix(method, "Target.") || strings.HasPrefix(method, "Storage.") || params["browserContextId"] != nil {
+			return nil, fmt.Errorf("unscoped CDP command %q refused for isolated session", method)
+		}
+	}
 	endTiming := startInteractionPhase(d.timings.Load(), cdpTimingPhase(method))
 	defer endTiming()
 	connection, err := d.currentConnection()
@@ -730,12 +768,19 @@ func (d *directCDPDriver) Close() error {
 	if id == "" {
 		return nil
 	}
-	response, err := d.client.Get(d.address + "/json/close/" + url.PathEscape(id))
-	if response != nil {
-		_ = response.Body.Close()
-	}
-	if err != nil {
-		return err
+	if d.isolated != nil {
+		if err := d.closeContextPage(id); err != nil {
+			return err
+		}
+		return nil
+	} else {
+		response, err := d.client.Get(d.address + "/json/close/" + url.PathEscape(id))
+		if response != nil {
+			_ = response.Body.Close()
+		}
+		if err != nil {
+			return err
+		}
 	}
 	d.mu.Lock()
 	if connection := d.connections[id]; connection != nil {
@@ -752,6 +797,13 @@ func (d *directCDPDriver) Close() error {
 func (d *directCDPDriver) OpenTab(URL string) (string, error) {
 	if strings.TrimSpace(URL) == "" {
 		URL = "about:blank"
+	}
+	if d.isolated != nil {
+		id, err := d.isolated.openPage(context.Background(), URL)
+		if err != nil {
+			return "", err
+		}
+		return id, d.SwitchWindow(id)
 	}
 	request, err := http.NewRequest(http.MethodPut, d.address+"/json/new?"+url.QueryEscape(URL), nil)
 	if err != nil {
@@ -785,9 +837,17 @@ func (d *directCDPDriver) Quit() error {
 		connections = append(connections, connection)
 	}
 	d.connections = make(map[string]*directCDPConnection)
+	if d.isolated != nil {
+		d.targets = nil
+		d.current = ""
+	}
 	d.mu.Unlock()
 	for _, connection := range connections {
 		connection.close()
+	}
+	if d.isolated != nil {
+		d.isolated.stopCancel()
+		return d.isolated.dispose()
 	}
 	return nil
 }

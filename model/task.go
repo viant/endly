@@ -8,6 +8,7 @@ type Task struct {
 	*TasksNode    ` yaml:",inline"`
 	Fail          bool      ` yaml:",omitempty"` //controls if return fail status workflow on catch task
 	Template      *Template ` yaml:",omitempty"`
+	AsyncLimit    string    `yaml:"asyncLimit,omitempty" json:",omitempty"` // optional positive integer or workflow expression
 	//internal only for inline workflow meta data
 
 	multiAction bool //flag directing grouping actions (otherwise each action has its own task)

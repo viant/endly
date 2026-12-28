@@ -1,9 +1,11 @@
 package webdriver
 
 import (
+	"errors"
+	"sync"
+
 	"github.com/tebeka/selenium"
 	"github.com/viant/endly"
-	"sync"
 )
 
 // Session represents a selenium session
@@ -15,6 +17,7 @@ type Session struct {
 	Remote            string
 	CDPRemote         string
 	DriverSessionID   string
+	BrowserContextID  string
 	Capture           *CaptureState
 	Net               *netTracker
 	driver            selenium.WebDriver
@@ -33,18 +36,44 @@ func (s *Session) Driver() selenium.WebDriver {
 }
 
 func (s *Session) Close() {
+	_ = s.closeSession()
+}
+
+func (s *Session) closeSession() error {
+	var err error
+	if s.BrowserContextID != "" {
+		if s.Capture != nil {
+			s.Capture.DrainNow(s)
+			s.Capture.Stop()
+			err = s.Capture.CloseSink()
+			s.Capture = nil
+		}
+		s.Net = nil
+	}
 	driver := s.driver
 	s.driver = nil
 	s.CDPRemote = ""
 	s.DriverSessionID = ""
+	s.BrowserContextID = ""
 	service := s.service
 	s.service = nil
 	if driver != nil {
-		_ = driver.Quit()
+		err = errors.Join(err, driver.Quit())
 	}
 	if service != nil {
 		_ = service.Stop()
 	}
+	return err
+}
+
+func directSession(ctx *endly.Context, id string) *Session {
+	store := getSessionStore(ctx)
+	store.mu.Lock()
+	defer store.mu.Unlock()
+	if store.Sessions[id] == nil {
+		store.Sessions[id] = &Session{SessionID: id, Browser: ChromeBrowser}
+	}
+	return store.Sessions[id]
 }
 
 // SeleniumSessions reprents selenium sessions.

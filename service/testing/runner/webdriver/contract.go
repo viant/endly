@@ -111,9 +111,10 @@ type StopResponse struct {
 
 // OpenSessionResponse represents open session response.
 type OpenSessionResponse struct {
-	SessionID string
-	Attached  bool
-	Backend   string
+	SessionID        string
+	Attached         bool
+	Backend          string
+	BrowserContextID string `json:",omitempty"`
 }
 
 // CloseSessionRequest represents close session request.
@@ -191,6 +192,8 @@ type RunRequest struct {
 	RemoteSelenium       string             //remote selenium resource
 	DebuggerAddress      string             `description:"optional host:port of an existing Chrome started with remote debugging enabled"`
 	DirectCDP            bool               `description:"connect directly to a debug-enabled Chrome without ChromeDriver"`
+	IsolatedContext      bool               `description:"create a private browser context for this direct CDP session"`
+	DownloadDir          string             `description:"resolved private directory for isolated downloads, denied if omitted"`
 	PageLoadStrategy     string             `description:"browser navigation strategy: normal, eager, or none"`
 	BlockedURLs          []string           `description:"optional Chrome URL patterns blocked through CDP to reduce test noise and load"`
 	AutoStart            *bool              `description:"automatically start a local driver for the default session; defaults to true"`
@@ -324,6 +327,9 @@ func applyWaitOverrides(wait *Wait, values map[string]interface{}) {
 }
 
 func (r *RunRequest) Init() error {
+	if err := checkIsolation(r.IsolatedContext, r.DirectCDP, r.DebuggerAddress, r.SessionID, r.DownloadDir); err != nil {
+		return err
+	}
 	if r.ActionTimeoutMs <= 0 {
 		r.ActionTimeoutMs = 10_000
 	}
@@ -631,12 +637,17 @@ type OpenSessionRequest struct {
 	SessionID        string   `description:"if specified this SessionID will be used for a sessionID"`
 	DebuggerAddress  string   `description:"optional host:port of an existing Chrome started with remote debugging enabled"`
 	DirectCDP        bool     `description:"connect directly to a debug-enabled Chrome without ChromeDriver"`
+	IsolatedContext  bool     `description:"create a private browser context for this direct CDP session"`
+	DownloadDir      string   `description:"resolved private directory for isolated downloads, denied if omitted"`
 	PageLoadStrategy string   `description:"browser navigation strategy: normal, eager, or none"`
 	BlockedURLs      []string `description:"optional Chrome URL patterns blocked through CDP"`
 }
 
 // Init  initializes request
 func (r *OpenSessionRequest) Init() error {
+	if err := checkIsolation(r.IsolatedContext, r.DirectCDP, r.DebuggerAddress, r.SessionID, r.DownloadDir); err != nil {
+		return err
+	}
 	if r.DirectCDP && strings.TrimSpace(r.DebuggerAddress) == "" {
 		return fmt.Errorf("debuggerAddress was required for directCDP")
 	}

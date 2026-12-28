@@ -12,6 +12,40 @@ An explicit `params` map supplies the child parameters, including an empty map.
 Inline pipeline requests resolve action outputs when their actions execute;
 rerunning a retained workflow uses the current invocation's outputs.
 
+### Limit concurrent actions
+
+Set `asyncLimit` on a `multiAction` task to bound the number of its async
+actions in flight. A positive integer or a workflow expression is accepted.
+Omitting the limit starts every eligible async action together.
+
+```yaml
+pipeline:
+  jobs:
+    multiAction: true
+    asyncLimit: 2
+    alpha:
+      action: workflow:run
+      URL: alpha.yaml
+      ':async': true
+      failOnAssertion: true
+    beta:
+      action: workflow:run
+      URL: beta.yaml
+      ':async': true
+      failOnAssertion: true
+    gamma:
+      action: workflow:run
+      URL: gamma.yaml
+      ':async': true
+      failOnAssertion: true
+```
+
+Each child gets its own execution stack. Leave `sharedState` off, treat
+inherited maps as read-only, and use distinct session IDs and output paths.
+Synchronous actions in the same task can overlap the workers and do not count
+against the limit. Put dependent work in the next task. Endly waits for all
+workers and reports their errors in declaration order before advancing.
+
 ### Conditional work from prior outputs
 
 `when` can evaluate nested fields and indexed collections from a completed action.

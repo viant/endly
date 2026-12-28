@@ -2,15 +2,15 @@ package workflow
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log"
 	"os"
 	"path"
+	"strconv"
 	"strings"
-	"sync"
 	"sync/atomic"
 
-	"github.com/pkg/errors"
 	"github.com/viant/afs"
 	"github.com/viant/afs/url"
 	"github.com/viant/endly"
@@ -210,8 +210,7 @@ func (s *Service) runTask(context *endly.Context, process *model.Process, task *
 		templateTag,
 	))
 
-	asyncGroup := &sync.WaitGroup{}
-	var asyncError error
+	var join func() error
 	asyncActions := task.AsyncActions()
 	if process.StrictTagIDs && len(process.TagIDs) > 0 {
 		filtered := make([]*model.Action, 0, len(asyncActions))
@@ -230,9 +229,17 @@ func (s *Service) runTask(context *endly.Context, process *model.Process, task *
 			}
 		}
 		if len(asyncActions) > 0 {
+			limit := len(asyncActions)
+			if task.AsyncLimit != "" {
+				n, parseErr := strconv.Atoi(context.Expand(task.AsyncLimit))
+				if parseErr != nil || n < 1 {
+					return nil, nil, fmt.Errorf("task %s requires a positive asyncLimit", task.Name)
+				}
+				limit = min(n, limit)
+			}
 			// Publish async start
 			_ = context.Publish(model.NewTaskAsyncStartEvent(taskPath, len(asyncActions), context.SessionID))
-			s.runAsyncActions(context, process, task, asyncActions, asyncGroup, &asyncError)
+			join = s.runAsyncActions(context, process, asyncActions, limit)
 		}
 		for i := 0; i < len(task.Actions); i++ {
 			if err := context.Background().Err(); err != nil {
@@ -295,17 +302,12 @@ func (s *Service) runTask(context *endly.Context, process *model.Process, task *
 		return state, result, nil
 	})
 
-	if len(asyncActions) > 0 {
-		_ = s.RunInBackground(context, func() error {
-			context.Publish(msg.NewStdoutEvent("async", "waiting for actions ..."))
-			asyncGroup.Wait()
-			// Publish async done
-			_ = context.Publish(model.NewTaskAsyncDoneEvent(taskPath, len(asyncActions), context.SessionID))
-			return nil
-		})
-		if err == nil && asyncError != nil {
-			err = asyncError
+	if join != nil {
+		context.Publish(msg.NewStdoutEvent("async", "waiting for actions ..."))
+		if asyncErr := join(); asyncErr != nil {
+			err = errors.Join(err, asyncErr)
 		}
+		_ = context.Publish(model.NewTaskAsyncDoneEvent(taskPath, len(asyncActions), context.SessionID))
 	}
 	state.Apply(result)
 	// Publish TaskEndEvent
@@ -326,54 +328,6 @@ func (s *Service) runTask(context *endly.Context, process *model.Process, task *
 		errMsg,
 	))
 	return result, err
-}
-
-func (s *Service) runAsyncAction(parent, context *endly.Context, process *model.Process, action *model.Action, group *sync.WaitGroup) error {
-	defer group.Done()
-	events := context.MakeAsyncSafe()
-	defer func() {
-		for _, event := range events.Events {
-			parent.Publish(event)
-		}
-	}()
-	var result = make(map[string]interface{})
-	var handler = func(action *model.Action) func() (interface{}, error) {
-		return func() (interface{}, error) {
-			var response, err = s.runAction(context, action, process)
-			if err != nil {
-				return nil, err
-			}
-			if len(response) > 0 {
-				result[action.ID()] = response
-			}
-			return response, nil
-		}
-	}
-
-	var extractable = make(map[string]interface{})
-	err := action.Repeater.Run(context, "action", s.AbstractService, handler(action), extractable)
-	if err != nil {
-		return err
-	}
-	return nil
-}
-
-func (s *Service) runAsyncActions(context *endly.Context, process *model.Process, task *model.Task, asyncAction []*model.Action, group *sync.WaitGroup, asyncError *error) {
-	if len(asyncAction) > 0 {
-		group.Add(len(asyncAction))
-		var groupErr error
-		for i := range asyncAction {
-			context.Publish(NewAsyncEvent(asyncAction[i]))
-			go func(action *model.Action, actionContext *endly.Context) {
-				if err := s.runAsyncAction(context, actionContext, process, action, group); err != nil {
-					groupErr = err
-				}
-			}(asyncAction[i], context.Clone())
-		}
-		if groupErr != nil {
-			*asyncError = groupErr
-		}
-	}
 }
 
 func (s *Service) applyVariables(candidates interface{}, process *model.Process, in data.Map, context *endly.Context) error {
