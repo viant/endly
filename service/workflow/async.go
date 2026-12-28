@@ -32,7 +32,9 @@ func (s *Service) runAsyncActions(parent *endly.Context, process *model.Process,
 		child.SetTask(process.Task)
 		child.TaskNode = process.TaskNode
 		ctx.State()[selfStateKey] = child.State
-		_ = ctx.Put(processesKey, model.NewProcesses())
+		// Clone inherits the parent's stack. Put rejects an existing key,
+		// so remove it before Push initializes a stack local to this job.
+		ctx.Context.Remove(processesKey)
 		Push(ctx, child)
 		jobs[i] = job{ctx, child, action.Clone(), events}
 		queue <- i

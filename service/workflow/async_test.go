@@ -10,9 +10,48 @@ import (
 
 	"github.com/stretchr/testify/require"
 	"github.com/viant/endly"
+	"github.com/viant/endly/model"
 )
 
 type parallelProbeRequest struct{ ID string }
+
+func TestAsyncProcessStacks(t *testing.T) {
+	manager := endly.New()
+	manager.Register(New())
+	probe := endly.NewAbstractService("stack-probe")
+	stacks := make(chan *model.Processes, 2)
+	probe.Register(&endly.Route{
+		Action:           "observe",
+		RequestProvider:  func() any { return &parallelProbeRequest{} },
+		ResponseProvider: func() any { return &map[string]any{} },
+		Handler: func(ctx *endly.Context, _ any) (any, error) {
+			stacks <- processes(ctx)
+			return map[string]any{}, nil
+		},
+	})
+	manager.Register(probe)
+	ctx := manager.NewContext(nil)
+	defer ctx.Close()
+	parent := processes(ctx)
+	source := filepath.Join(t.TempDir(), "parallel.yaml")
+	require.NoError(t, os.WriteFile(source, []byte(`pipeline:
+  jobs:
+    multiAction: true
+    first:
+      action: stack-probe:observe
+      ':async': true
+    second:
+      action: stack-probe:observe
+      ':async': true
+`), 0600))
+	require.NoError(t, runRuntimeURLFixture(ctx, source))
+	require.Len(t, stacks, 2)
+	first, second := <-stacks, <-stacks
+	require.NotSame(t, first, second)
+	require.NotSame(t, parent, first)
+	require.NotSame(t, parent, second)
+	require.Nil(t, parent.Last())
+}
 
 func TestAsyncLimitAndJoin(t *testing.T) {
 	for _, tc := range []struct {
