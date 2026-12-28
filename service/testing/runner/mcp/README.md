@@ -70,6 +70,10 @@ oauth:
   usePKCE: true
 ```
 
+For an OpenID Connect endpoint that accepts an identity token, request the
+`openid` scope and set `oauth.useIDToken: true`. The call fails if the
+provider omits `id_token`. The default is the OAuth access token.
+
 The OAuth config and Basic credentials must be stored as Scy resources. The
 runner passes these references to `scy/auth/authorizer`, receives an access
 token, and uses it only for the current MCP operation. OOB authorization may

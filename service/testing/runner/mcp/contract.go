@@ -29,6 +29,7 @@ type OAuthRequest struct {
 	AuthFlow   string   `json:"authFlow,omitempty" yaml:"authFlow,omitempty"`
 	Scopes     []string `json:"scopes,omitempty" yaml:"scopes,omitempty"`
 	UsePKCE    bool     `json:"usePKCE,omitempty" yaml:"usePKCE,omitempty"`
+	UseIDToken bool     `json:"useIDToken,omitempty" yaml:"useIDToken,omitempty"`
 }
 
 func (r *Request) Validate() error {

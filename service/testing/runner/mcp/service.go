@@ -80,15 +80,23 @@ func (s *service) operationContext(ctx *endly.Context, request *Request) (contex
 			Scopes: request.OAuth.Scopes, UsePKCE: request.OAuth.UsePKCE,
 		}
 		value, err := s.authorizeOAuth(opCtx, command)
-		if err != nil || value == nil || strings.TrimSpace(value.AccessToken) == "" {
+		if err != nil || value == nil {
 			ctxErr := opCtx.Err()
 			cancel()
 			if ctxErr != nil {
 				return nil, nil, "", fmt.Errorf("MCP OAuth authorization failed: %w", ctxErr)
 			}
-			return nil, nil, "", fmt.Errorf("MCP OAuth authorization failed")
+			return nil, nil, "", fmt.Errorf("MCP OAuth authorization failed during %s", oauthFailureStage(err))
 		}
-		return opCtx, cancel, strings.TrimSpace(value.AccessToken), nil
+		token := value.AccessToken
+		if request.OAuth.UseIDToken {
+			token, _ = value.Extra("id_token").(string)
+		}
+		if strings.TrimSpace(token) == "" {
+			cancel()
+			return nil, nil, "", fmt.Errorf("MCP OAuth response omitted the requested token")
+		}
+		return opCtx, cancel, strings.TrimSpace(token), nil
 	}
 	if request.BearerTokenSecret == "" {
 		return opCtx, cancel, "", nil
@@ -112,6 +120,23 @@ func (s *service) operationContext(ctx *endly.Context, request *Request) (contex
 	}
 	token := strings.TrimSpace(value.String())
 	return opCtx, cancel, token, nil
+}
+
+// Never return provider messages, credential paths or redirect query strings.
+func oauthFailureStage(err error) string {
+	if err != nil {
+		switch {
+		case strings.HasPrefix(err.Error(), "failed to post form data"):
+			return "authorization request"
+		case strings.HasPrefix(err.Error(), "failed to fetch code"):
+			return "authorization redirect"
+		case strings.HasPrefix(err.Error(), "oauth2:"):
+			return "token exchange"
+		case strings.HasPrefix(err.Error(), "failed to load oauth2"), strings.HasPrefix(err.Error(), "failed to decode oauth2"):
+			return "credential loading"
+		}
+	}
+	return "authorization"
 }
 
 type bearerTransport struct {

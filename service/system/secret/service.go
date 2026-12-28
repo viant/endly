@@ -14,6 +14,7 @@ import (
 	"github.com/viant/scy/auth/jwt/verifier"
 	"github.com/viant/scy/cred"
 	"github.com/viant/scy/cred/secret"
+	"golang.org/x/oauth2"
 	"google.golang.org/api/option"
 	"reflect"
 	"time"
@@ -179,7 +180,25 @@ func (s *service) verifyJWT(context *endly.Context, request *VerifyJWTRequest) (
 	return response, nil
 }
 
+// PKCEResponse is scoped to a single authorization code exchange.
+type PKCEResponse struct {
+	Verifier  string
+	Challenge string
+}
+
+func newPKCE() *PKCEResponse {
+	verifier := oauth2.GenerateVerifier()
+	return &PKCEResponse{Verifier: verifier, Challenge: oauth2.S256ChallengeFromVerifier(verifier)}
+}
+
 func (s *service) registerRoutes() {
+	s.Register(&endly.Route{
+		Action:           "pkce",
+		RequestInfo:      &endly.ActionInfo{Description: "generates an OAuth PKCE verifier and S256 challenge"},
+		RequestProvider:  func() interface{} { return &struct{}{} },
+		ResponseProvider: func() interface{} { return &PKCEResponse{} },
+		Handler:          func(*endly.Context, interface{}) (interface{}, error) { return newPKCE(), nil },
+	})
 
 	s.Register(&endly.Route{
 		Action: "secure",

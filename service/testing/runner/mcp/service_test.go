@@ -215,6 +215,39 @@ func TestOAuthUsesScyReferencesAndAccessToken(t *testing.T) {
 	}
 }
 
+func TestOAuthIDTokenIsExplicitAndRequiresAnIDToken(t *testing.T) {
+	s := New().(*service)
+	req := &Request{OAuth: &OAuthRequest{UseIDToken: true}}
+	token := &oauth2.Token{AccessToken: "access"}
+	s.authorizeOAuth = func(context.Context, *authorizer.Command) (*oauth2.Token, error) {
+		return token, nil
+	}
+	if _, _, got, err := s.operationContext(&endly.Context{}, req); err == nil || got != "" {
+		t.Fatal("missing ID token must not fall back to access token")
+	}
+	token = token.WithExtra(map[string]interface{}{"id_token": "identity"})
+	for _, tc := range []struct {
+		useID bool
+		want  string
+	}{{true, "identity"}, {false, "access"}} {
+		req.OAuth.UseIDToken = tc.useID
+		_, cancel, got, err := s.operationContext(&endly.Context{}, req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		cancel()
+		if got != tc.want {
+			t.Fatal("wrong OAuth token selected")
+		}
+	}
+	s.authorizeOAuth = func(context.Context, *authorizer.Command) (*oauth2.Token, error) {
+		return nil, fmt.Errorf("failed to fetch code from location header: sensitive")
+	}
+	if _, _, _, err := s.operationContext(&endly.Context{}, req); err == nil || strings.Contains(err.Error(), "sensitive") || !strings.Contains(err.Error(), "redirect") {
+		t.Fatal("authorization errors must expose only the failing stage")
+	}
+}
+
 func TestToolCallIsNeverRetried(t *testing.T) {
 	var calls atomic.Int32
 	server := mockServer(t, func(w http.ResponseWriter, _ *http.Request, _ string, _ map[string]interface{}) {
