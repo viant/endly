@@ -428,12 +428,18 @@ func (s *execService) executeCommand(context *endly.Context, session *model.Sess
 }
 
 func (s *execService) updateSystemInfo(state data.Map, session *model.Session) {
-	state.SetValue("os.user", session.Username)
-	state.SetValue("os.arch", session.Service.HardwareInfo().Arch)
-	state.SetValue("os.system", session.Service.OsInfo().System)
-	state.SetValue("os.name", session.Service.OsInfo().Name)
-	state.SetValue("os.hardware", session.Service.HardwareInfo().Hardware)
-	state.SetValue("os.architecture", session.Service.HardwareInfo().Architecture)
+	// Async contexts can inherit the same nested os map. Publish a private
+	// snapshot without mutating the parent or another terminal's metadata.
+	info := data.NewMap()
+	info.Apply(state.GetMap("os"))
+	hardware, system := session.Service.HardwareInfo(), session.Service.OsInfo()
+	info["user"] = session.Username
+	info["arch"] = hardware.Arch
+	info["system"] = system.System
+	info["name"] = system.Name
+	info["hardware"] = hardware.Hardware
+	info["architecture"] = hardware.Architecture
+	state["os"] = info
 }
 
 func (s *execService) retryWithSudo(context *endly.Context, session *model.Session, command string, listener runner.Listener, timeoutMs int, strictCompletion bool, terminators ...string) (string, int, error) {

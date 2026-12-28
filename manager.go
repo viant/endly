@@ -170,5 +170,5 @@ var version string
 
 // GetVersion returns endly version
 func GetVersion() string {
-	return version
+	return strings.TrimSpace(version)
 }
