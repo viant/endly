@@ -588,6 +588,7 @@ Already included drivers with [endly](./../../bootstrap/bootstrap.go) default bu
  - postgresql
  - aerospike
  - bigquery
+ - clickhouse
  - mongo
  - casandra
 
@@ -596,4 +597,12 @@ Tested, but not included drivers with default endly build (cgo dependency):
 
  - vertica
  - oracle
+
+For ClickHouse, use `driver: clickhouse` and a DSN such as
+`clickhouse://127.0.0.1:9000/[dbname]`. For `dsunit:init` with `recreate: true`,
+use an admin connection to an existing database such as `default` and supply
+the target database's DDL in `scripts`. Use `dsunit:prepare` with the fixture
+directory to load the tables. An empty dataset or DSUnit clear marker truncates
+the ClickHouse table. JSON fixture files preserve signed and unsigned 64-bit
+integers through loading and verification.
 

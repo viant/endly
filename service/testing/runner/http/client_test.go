@@ -2,17 +2,67 @@ package http
 
 import (
 	"context"
+	"errors"
 	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 
 	"github.com/viant/endly"
 	"github.com/viant/endly/model"
 )
+
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripFunc) RoundTrip(request *http.Request) (*http.Response, error) {
+	return f(request)
+}
+
+func TestSendRetriesConnectionRefusedWithinRepeatLimit(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		retry     bool
+		refusals  int
+		wantTries int
+		wantError bool
+	}{
+		{name: "recovers", retry: true, refusals: 1, wantTries: 2},
+		{name: "exhausted", retry: true, refusals: 2, wantTries: 2, wantError: true},
+		{name: "single attempt by default", refusals: 1, wantTries: 1, wantError: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			attempts := 0
+			client := &http.Client{Transport: roundTripFunc(func(*http.Request) (*http.Response, error) {
+				attempts++
+				if attempts <= tc.refusals {
+					return nil, syscall.ECONNREFUSED
+				}
+				return &http.Response{StatusCode: http.StatusOK, Body: http.NoBody}, nil
+			})}
+			ctx := endly.New().NewContext(nil)
+			defer ctx.Close()
+			initializeContext(ctx)
+			request := &Request{
+				Method:                 "GET",
+				URL:                    "http://localhost",
+				RetryConnectionRefused: tc.retry,
+				Repeater:               &model.Repeater{Repeat: 2},
+			}
+			response := &SendResponse{Data: make(map[string]interface{})}
+			err := newServiceForTest().sendRequest(ctx, client, request, &Cookies{}, &SendRequest{}, response)
+			if tc.wantError && !errors.Is(err, syscall.ECONNREFUSED) || !tc.wantError && err != nil {
+				t.Fatalf("unexpected error %v", err)
+			}
+			if attempts != tc.wantTries {
+				t.Fatalf("got %d attempts, want %d", attempts, tc.wantTries)
+			}
+		})
+	}
+}
 
 func TestSendReusesConnectionsAndCancels(t *testing.T) {
 	var connections atomic.Int64

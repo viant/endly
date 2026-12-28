@@ -429,7 +429,18 @@ func (s *service) registerRoutes() {
 			}
 
 			if req, ok := request.(*dsunit.PrepareRequest); ok {
-				resp := s.Service.Prepare(req)
+				loaded := *req
+				var err error
+				loaded.DatasetResource, err = loadFixtureFiles(req.DatasetResource)
+				if err != nil {
+					return nil, err
+				}
+				if loaded.DatasetResource != nil && loaded.DatastoreDatasets != nil {
+					for _, dataset := range loaded.Datasets {
+						context.Publish(&PopulateDatastoreEvent{Datastore: loaded.Datastore, Table: dataset.Table, Rows: len(dataset.Records)})
+					}
+				}
+				resp := s.Service.Prepare(&loaded)
 				response := PrepareResponse(*resp)
 				return &response, response.Error()
 			}
@@ -469,7 +480,13 @@ func (s *service) registerRoutes() {
 			}
 
 			if req, ok := request.(*dsunit.ExpectRequest); ok {
-				resp := s.Service.Expect(req)
+				loaded := *req
+				var err error
+				loaded.DatasetResource, err = loadFixtureFiles(req.DatasetResource)
+				if err != nil {
+					return nil, err
+				}
+				resp := s.Service.Expect(&loaded)
 				response := ExpectResponse(*resp)
 
 				if len(response.Validation) > 0 {

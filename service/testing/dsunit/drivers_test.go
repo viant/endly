@@ -10,7 +10,7 @@ func TestSQLDriversAndPureGoSQLiteAliases(t *testing.T) {
 	for _, name := range sql.Drivers() {
 		registered[name] = true
 	}
-	for _, name := range []string{"mysql", "bigquery", "oracle", "sqlite", "sqlite3"} {
+	for _, name := range []string{"mysql", "bigquery", "oracle", "sqlite", "sqlite3", "clickhouse"} {
 		if !registered[name] {
 			t.Errorf("driver %s not registered", name)
 		}

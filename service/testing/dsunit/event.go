@@ -76,22 +76,10 @@ func (r *SequenceResponse) Messages() []*msg.Message {
 }
 
 // Messages returns messages
-func (r *PrepareRequest) Messages() []*msg.Message {
-	err := r.Load()
-	if r.DatasetResource == nil || len(r.Datasets) == 0 {
-		return []*msg.Message{}
+func (e *PopulateDatastoreEvent) Messages() []*msg.Message {
+	return []*msg.Message{
+		msg.NewMessage(msg.NewStyled(fmt.Sprintf("(%v) %v: %v", e.Datastore, e.Table, e.Rows), msg.MessageStyleGeneric), msg.NewStyled("populate", msg.MessageStyleGeneric)),
 	}
-	var result = make([]*msg.Message, 0)
-	for _, dataset := range r.Datasets {
-		result = append(result,
-			msg.NewMessage(msg.NewStyled(fmt.Sprintf("(%v) %v: %v", r.Datastore, dataset.Table, len(dataset.Records)), msg.MessageStyleGeneric), msg.NewStyled("populate", msg.MessageStyleGeneric)))
-	}
-	if err != nil {
-		result = append(result,
-			msg.NewMessage(msg.NewStyled(fmt.Sprintf("[ERROR] %v: %v", r.Datastore, err), msg.MessageStyleGeneric), msg.NewStyled("populate", msg.MessageStyleError)))
-	}
-
-	return result
 }
 
 // Messages returns messages

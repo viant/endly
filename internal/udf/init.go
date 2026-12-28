@@ -25,6 +25,8 @@ func init() {
 	endly.UdfRegistryProvider["CsvReader"] = NewCsvReader
 
 	endly.PredefinedUdfs["IsJSON"] = buildin.IsJSON
+	endly.PredefinedUdfs["AsJSONMap"] = buildin.AsJSONMap
+	endly.PredefinedUdfs["InspectXLSX"] = buildin.InspectXLSX
 	endly.PredefinedUdfs["WorkingDirectory"] = buildin.WorkingDirectory
 	endly.PredefinedUdfs["Pwd"] = buildin.WorkingDirectory
 	endly.PredefinedUdfs["HasResource"] = buildin.HasResource
@@ -36,6 +38,7 @@ func init() {
 	endly.PredefinedUdfs["Cat"] = buildin.Cat
 	endly.PredefinedUdfs["LoadBinary"] = buildin.LoadBinary
 	endly.PredefinedUdfs["LoadJSONLines"] = buildin.LoadJSONLines
+	endly.PredefinedUdfs["StateJSONBytes"] = buildin.StateJSONBytes
 	endly.PredefinedUdfs["AssetsToMap"] = buildin.AssetsToMap
 	endly.PredefinedUdfs["BinaryAssetsToMap"] = buildin.BinaryAssetsToMap
 	endly.PredefinedUdfs["CurrentHour"] = buildin.CurrentHour

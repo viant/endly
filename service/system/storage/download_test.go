@@ -2,11 +2,14 @@ package storage
 
 import (
 	"context"
-	"github.com/stretchr/testify/assert"
-	"github.com/viant/endly"
-	"github.com/viant/endly/model/location"
+	"encoding/json"
 	"strings"
 	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	"github.com/viant/endly"
+	"github.com/viant/endly/model/location"
 )
 
 func TestService_Download(t *testing.T) {
@@ -119,4 +122,24 @@ func TestService_Download(t *testing.T) {
 		}
 
 	}
+}
+
+func TestDownloadAsJSONMapPreservesLists(t *testing.T) {
+	const raw = `{"a":[],"b":{"c":[],"null":null,"object":{}},"ids":[9007199254740993],"r":[{"d":{"e":[]}}]}`
+	ctx := endly.New().NewContext(nil)
+	defer ctx.Close()
+	request := &DownloadRequest{
+		Source:  location.NewResource("mem://127.0.0.1/test/storage/download/plan.json"),
+		DestKey: "plan",
+		Udf:     "AsJSONMap",
+	}
+	require.NoError(t, fs.Upload(context.Background(), request.Source.URL, 0644, strings.NewReader(raw)))
+	var response DownloadResponse
+	require.NoError(t, endly.Run(ctx, request, &response))
+	require.Equal(t, raw, response.Payload)
+	plan := ctx.State()["plan"]
+	require.Equal(t, response.Transformed, plan)
+	encoded, err := json.Marshal(plan)
+	require.NoError(t, err)
+	require.Equal(t, raw, string(encoded))
 }

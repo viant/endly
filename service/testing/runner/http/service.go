@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"encoding/xml"
+	"errors"
 	"fmt"
 	"github.com/viant/assertly"
 	"github.com/viant/endly"
@@ -19,6 +20,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"time"
 )
 
@@ -99,11 +101,16 @@ func (s *service) sendRequest(context *endly.Context, client *http.Client, reque
 	var response *Response
 	bodyProvider, err := getRequestBodyReader(httpRequest, repeater.Repeat)
 
+	attempts := 0
 	handler := func() (interface{}, error) {
+		attempts++
 		httpRequest = httpRequest.WithContext(context.Background())
 		httpRequest.Body = bodyProvider()
 		httpResponse, err := client.Do(httpRequest)
 		if err != nil {
+			if request.RetryConnectionRefused && attempts < repeater.Repeat && errors.Is(err, syscall.ECONNREFUSED) {
+				return nil, nil
+			}
 			return nil, err
 		}
 		if response == nil { //if request is repeated only the allocated one, and keep overriding it to see the last snapshot
