@@ -3,24 +3,18 @@ package git
 import (
 	"context"
 	"fmt"
-	"net/http"
-	"net/url"
 	"regexp"
 	"strings"
-	"time"
 	"unicode"
 
 	"github.com/viant/endly"
 	"github.com/viant/endly/model/location"
-	"github.com/viant/scy/cred"
-	"github.com/viant/scy/cred/secret"
 	git "gopkg.in/src-d/go-git.v4"
 	"gopkg.in/src-d/go-git.v4/plumbing"
 	"gopkg.in/src-d/go-git.v4/plumbing/format/packfile"
 	"gopkg.in/src-d/go-git.v4/plumbing/protocol/packp"
 	"gopkg.in/src-d/go-git.v4/plumbing/protocol/packp/capability"
 	"gopkg.in/src-d/go-git.v4/plumbing/transport"
-	githttp "gopkg.in/src-d/go-git.v4/plumbing/transport/http"
 )
 
 // FetchRequest resolves a branch, optionally populating an existing clone's object database.
@@ -40,9 +34,8 @@ func (r *FetchRequest) Validate() error {
 	if r.Origin == nil {
 		return fmt.Errorf("missing git origin")
 	}
-	u, err := url.Parse(r.Origin.URL)
-	if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.Path == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
-		return fmt.Errorf("git fetch requires an HTTPS repository URL without credentials, query or fragment")
+	if err := validateHTTPS(r.Origin.URL); err != nil {
+		return err
 	}
 	if r.Dest != nil && (r.Dest.Scheme() != "file" || r.Dest.Path() == "") {
 		return fmt.Errorf("git fetch destination must be a local clone")
@@ -50,7 +43,10 @@ func (r *FetchRequest) Validate() error {
 	if r.Dest == nil && len(r.RequireFiles) > 0 {
 		return fmt.Errorf("git file validation requires a destination")
 	}
-	b := r.Branch
+	return validateBranch(r.Branch)
+}
+
+func validateBranch(b string) error {
 	if b == "HEAD" || strings.HasPrefix(b, "refs/") || strings.HasPrefix(b, "-") || strings.ContainsAny(b, " ~^:?*[\\") ||
 		strings.Contains(b, "..") || strings.Contains(b, "@{") || strings.HasSuffix(b, ".") || strings.IndexFunc(b, unicode.IsControl) >= 0 {
 		return fmt.Errorf("invalid git branch")
@@ -61,41 +57,6 @@ func (r *FetchRequest) Validate() error {
 		}
 	}
 	return nil
-}
-
-func (r *FetchRequest) auth(ctx *endly.Context) (transport.AuthMethod, error) {
-	if r.Origin.Credentials == "" {
-		return nil, nil
-	}
-	if ctx == nil || ctx.Secrets == nil {
-		return nil, fmt.Errorf("git token secret lookup unavailable")
-	}
-	value, err := ctx.Secrets.Lookup(ctx.Background(), secret.Resource(r.Origin.Credentials))
-	if err != nil || value == nil {
-		return nil, fmt.Errorf("git token secret lookup failed")
-	}
-	// Scy decodes both key and basic targets into Generic for secret lookup.
-	// Never use the serialized credential document as the Git password.
-	var token string
-	switch target := value.Target.(type) {
-	case *cred.Generic:
-		if target.Secret != "" && target.Password != "" {
-			return nil, fmt.Errorf("ambiguous git credentials")
-		}
-		if target.Username != "" && target.Password != "" {
-			return &githttp.BasicAuth{Username: target.Username, Password: target.Password}, nil
-		}
-		token = target.Secret
-	case *cred.SecretKey:
-		token = target.Secret
-	case string:
-		token = target
-	}
-	token = strings.TrimSpace(token)
-	if token == "" || strings.IndexFunc(token, func(c rune) bool { return c < 33 || c > 126 }) >= 0 {
-		return nil, fmt.Errorf("empty or invalid git token secret")
-	}
-	return &githttp.BasicAuth{Username: "x-access-token", Password: token}, nil
 }
 
 func fetch(ctx *endly.Context, r *FetchRequest) (*FetchResponse, error) {
@@ -113,13 +74,12 @@ func fetch(ctx *endly.Context, r *FetchRequest) (*FetchResponse, error) {
 			return nil, fmt.Errorf("git fetch requires a matching local clone for %s", endpoint.Path)
 		}
 	}
-	auth, err := r.auth(ctx)
+	auth, err := httpsAuth(ctx, r.Origin.Credentials)
 	if err != nil {
 		return nil, err
 	}
 	// Use the explicit URL only. A clone may have different push URLs or stored credentials.
-	client := githttp.NewClient(&http.Client{Timeout: 3 * time.Minute, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }})
-	session, err := client.NewUploadPackSession(endpoint, auth)
+	session, err := secureHTTP.NewUploadPackSession(endpoint, auth)
 	if err != nil {
 		return nil, fmt.Errorf("cannot open HTTPS git session")
 	}

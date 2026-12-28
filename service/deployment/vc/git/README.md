@@ -84,34 +84,47 @@ reference only. For a token the Git username is `x-access-token`. For
           URL: /tmp/myrepo
     ```
 
-### Committing changes
-  * endly -c=myacount
-    * ```endly -r=commit```
-    * [@commit.yaml](commit.yaml)
-    ```yaml
-    init:
-      target:
-        URL: ssh://127.0.0.1
-        credentials: localhost
-    
-    pipeline:
-      checkout:
-        action: vc/git:checkout
-        origin:
-          URL: https://github.com/adrianwit/echo
-        dest:
-          URL: /tmp/echo
-    
-      update:
-        action: exec:run
-        target: $target
-        commands:
-          - echo ' ' >> /tmp/echo/app.go
-    
-      commit:
-        action: vc/git:commit
-        message: test commit
-        credentials: git
-        source:
-          URL: /tmp/echo
-    ```
+### Commit and push
+
+`vc/git:commit` commits tracked modifications, deletions and staged changes
+and then pushes by default. Use `localOnly: true` for a local commit.
+`stagedOnly: true` limits it to files already staged. The two flags are
+independent. Set both author fields to control attribution. A token provides
+remote authentication and carries no author identity.
+
+```yaml
+init:
+  - {name: repo, value: '$WorkingDirectory(../project)'}
+  - {name: gitSecret, value: '~/.secret/project.json|blowfish://env/PROJECT_KEY'}
+pipeline:
+  save:
+    action: vc/git:commit
+    source:
+      URL: $repo
+    message: Update release pins
+    authorName: Example Developer
+    authorEmail: developer@example.org
+    stagedOnly: true
+    localOnly: true
+  publish:
+    action: vc/git:push
+    source:
+      URL: $repo
+    branch: feature/release-pins
+    origin:
+      URL: https://github.com/example/project.git
+      credentials: $gitSecret
+```
+
+Run just the save task for a local commit. The full example publishes the
+current branch. The optional `branch` and `origin.URL` guards must match
+the checked-out branch and configured origin. Push requires a single
+origin URL without embedded HTTPS credentials or a separate push URL.
+It never force-pushes and treats an up-to-date remote as success. After
+a failed push, retry the publish task without making another commit.
+
+Use the same `origin.credentials` reference for fetch, checkout (clone or
+fast-forward pull), push and combined commit/push. Commit and push also
+accept a top-level `credentials` reference for the configured origin.
+Use one credential field per action. Local-only commit and status need
+no network credentials.

@@ -2,13 +2,13 @@ package git
 
 import (
 	"fmt"
+	"strings"
+	"time"
+
 	"github.com/viant/endly"
 	"github.com/viant/endly/model/msg"
 	"gopkg.in/src-d/go-git.v4"
 	"gopkg.in/src-d/go-git.v4/plumbing/object"
-	"os"
-	"strings"
-	"time"
 )
 
 const ServiceID = "vc/git"
@@ -19,37 +19,36 @@ type service struct {
 
 func (s *service) clone(context *endly.Context, request *CheckoutRequest) (*git.Repository, error) {
 	options := &git.CloneOptions{
-		URL:      request.Origin.URL,
-		Progress: os.Stdout,
-		Depth:    request.Depth,
+		URL:   request.Origin.URL,
+		Depth: request.Depth,
 	}
 	var err error
 	if request.Origin.Credentials != "" {
-		if options.Auth, err = getAuth(context, request.Origin.Credentials); err != nil {
+		if options.Auth, err = getAuth(context, request.Origin.URL, request.Origin.Credentials); err != nil {
 			return nil, err
 		}
 	}
-	return git.PlainClone(request.Dest.Path(), false, options)
-
+	return git.PlainCloneContext(context.Background(), request.Dest.Path(), false, options)
 }
 
 func (s *service) checkout(context *endly.Context, request *CheckoutRequest) (*CheckoutResponse, error) {
 	destFile := request.Dest.Path()
 	repository, err := git.PlainOpen(destFile)
-	freshCheckout := false
-
-	if err != nil && !isFastForwardUpdateError(err) {
-		freshCheckout = err != nil
-	}
-
-	if !freshCheckout && !matchesOrigin(repository, request.Origin) {
-		return nil, fmt.Errorf("local not match remote repository: %v", request.Dest.URL)
-	}
-
-	if freshCheckout {
-		if repository, err = s.clone(context, request); err != nil {
+	if err == git.ErrRepositoryNotExists {
+		if _, err = s.clone(context, request); err != nil {
 			return nil, err
 		}
+		result, err := s.status(context, &StatusRequest{Source: request.Dest})
+		if err != nil {
+			return nil, err
+		}
+		return &CheckoutResponse{Info: result.Info}, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if !matchesOrigin(repository, request.Origin) {
+		return nil, fmt.Errorf("git checkout origin mismatch")
 	}
 
 	worktree, err := repository.Worktree()
@@ -57,14 +56,17 @@ func (s *service) checkout(context *endly.Context, request *CheckoutRequest) (*C
 		return nil, fmt.Errorf("failed to get worktree, %v", err)
 	}
 
-	pullOptions := &git.PullOptions{RemoteName: "origin", Progress: os.Stdout}
+	pullOptions := &git.PullOptions{RemoteName: "origin"}
+	if head, headErr := repository.Head(); headErr == nil && head.Name().IsBranch() {
+		pullOptions.ReferenceName = head.Name()
+	}
 	if request.Origin.Credentials != "" {
-		if pullOptions.Auth, err = getAuth(context, request.Origin.Credentials); err != nil {
+		if pullOptions.Auth, err = getAuth(context, request.Origin.URL, request.Origin.Credentials); err != nil {
 			return nil, err
 		}
 	}
-	if err = worktree.Pull(pullOptions); err != nil {
-		if err != git.NoErrAlreadyUpToDate && !isFastForwardUpdateError(err) {
+	if err = worktree.PullContext(context.Background(), pullOptions); err != nil {
+		if err != git.NoErrAlreadyUpToDate {
 			return nil, err
 		}
 	}
@@ -99,11 +101,14 @@ func (s *service) status(context *endly.Context, request *StatusRequest) (*Statu
 	}
 	if origin, has := config.Remotes["origin"]; has {
 		if len(origin.URLs) > 0 {
-			response.Origin = origin.URLs[0]
+			response.Origin = publicOrigin(origin.URLs[0])
 		}
 	}
 	if head, err := repository.Head(); err == nil {
 		response.Revision = head.Hash().String()
+		if head.Name().IsBranch() {
+			response.Branch = head.Name().Short()
+		}
 	}
 	response.IsUptoDate = status.IsClean()
 	for k, v := range status {
@@ -180,9 +185,19 @@ func (s *service) registerRoutes() {
 	})
 
 	s.Register(&endly.Route{
+		Action:           "push",
+		RequestInfo:      &endly.ActionInfo{Description: "push only the current branch to origin without force"},
+		RequestProvider:  func() interface{} { return &PushRequest{} },
+		ResponseProvider: func() interface{} { return &PushResponse{} },
+		Handler: func(ctx *endly.Context, request interface{}) (interface{}, error) {
+			return push(ctx, request.(*PushRequest))
+		},
+	})
+
+	s.Register(&endly.Route{
 		Action: "commit",
 		RequestInfo: &endly.ActionInfo{
-			Description: "commit local changes",
+			Description: "commit tracked changes and push the current branch unless localOnly is set",
 		},
 		RequestProvider: func() interface{} {
 			return &CommitRequest{}
@@ -221,7 +236,7 @@ func (s *service) author(context *endly.Context, credentials string) *object.Sig
 	}
 	if credConfig.Username != "" {
 		if index := strings.Index(credConfig.Username, "@"); index != -1 {
-			credConfig.Email = credConfig.Username
+			author.Email = credConfig.Username
 			author.Name = string(credConfig.Username[:index])
 		} else {
 			author.Name = credConfig.Username
@@ -243,35 +258,45 @@ func (s *service) commit(context *endly.Context, request *CommitRequest) (*Commi
 	if err != nil {
 		return nil, err
 	}
-	commitOptions := &git.CommitOptions{
-		All:    true,
-		Author: s.author(context, request.Credentials),
-	}
-	_, err = workTree.Commit(request.Message, commitOptions)
-	if err != nil {
-		return nil, err
-	}
-	pushOptions := &git.PushOptions{}
-	if request.Credentials != "" {
-		if pushOptions.Auth, err = getAuth(context, request.Credentials); err != nil {
+	var plan *pushPlan
+	if !request.LocalOnly {
+		plan, err = preparePush(context, repository, &PushRequest{Source: request.Source, Origin: request.Origin, Credentials: request.Credentials, Branch: request.Branch})
+		if err != nil {
 			return nil, err
 		}
 	}
-	if err = repository.Push(pushOptions); err != nil {
+	author := &object.Signature{Name: request.AuthorName, Email: request.AuthorEmail, When: time.Now()}
+	if request.AuthorName == "" {
+		credentials := request.Credentials
+		if request.Origin != nil && request.Origin.Credentials != "" {
+			credentials = request.Origin.Credentials
+		}
+		if request.LocalOnly {
+			credentials = ""
+		}
+		author = s.author(context, credentials)
+	}
+	status, err := workTree.Status()
+	if err != nil {
 		return nil, err
+	}
+	if !hasChanges(status, request.StagedOnly) {
+		return nil, fmt.Errorf("no changes to commit")
+	}
+	hash, err := workTree.Commit(request.Message, &git.CommitOptions{All: !request.StagedOnly, Author: author})
+	if err != nil {
+		return nil, err
+	}
+	if plan != nil {
+		if _, err = plan.run(context, repository); err != nil {
+			return nil, fmt.Errorf("created local commit %s, push failed: %w", hash, err)
+		}
 	}
 	statusResponse, err := s.status(context, &StatusRequest{Source: request.Source})
 	if err != nil {
 		return nil, err
 	}
 	return &CommitResponse{Info: statusResponse.Info}, nil
-}
-
-func isFastForwardUpdateError(err error) bool {
-	if err == nil {
-		return false
-	}
-	return strings.Contains(err.Error(), "non-fast-forward update")
 }
 
 func New() endly.Service {
@@ -281,4 +306,16 @@ func New() endly.Service {
 	result.AbstractService.Service = result
 	result.registerRoutes()
 	return result
+}
+
+func hasChanges(status git.Status, stagedOnly bool) bool {
+	for _, entry := range status {
+		if entry.Staging != git.Unmodified && entry.Staging != git.Untracked {
+			return true
+		}
+		if !stagedOnly && (entry.Worktree == git.Modified || entry.Worktree == git.Deleted) {
+			return true
+		}
+	}
+	return false
 }

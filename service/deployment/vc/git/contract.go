@@ -44,6 +44,46 @@ type CommitRequest struct {
 	Source      *location.Resource `required:"true" description:"location to local source code"`
 	Message     string             `required:"true"`
 	Credentials string
+	Origin      *location.Resource
+	Branch      string
+	LocalOnly   bool
+	StagedOnly  bool
+	AuthorName  string
+	AuthorEmail string
+}
+
+// PushRequest pushes only the checked-out branch. Branch, if set, is a guard.
+type PushRequest struct {
+	Source      *location.Resource `required:"true"`
+	Origin      *location.Resource
+	Credentials string
+	Branch      string
+}
+
+type PushResponse struct {
+	Branch          string
+	Revision        string
+	AlreadyUpToDate bool
+}
+
+func (r *PushRequest) Validate() error {
+	if r.Source == nil || r.Source.Scheme() != "file" || r.Source.Path() == "" {
+		return fmt.Errorf("git push requires a local repository")
+	}
+	if r.Branch != "" {
+		if err := validateBranch(r.Branch); err != nil {
+			return err
+		}
+	}
+	if r.Origin != nil {
+		if r.Origin.URL == "" {
+			return fmt.Errorf("missing git origin URL")
+		}
+		if r.Origin.Credentials != "" && r.Credentials != "" {
+			return fmt.Errorf("supply only one git credential reference")
+		}
+	}
+	return nil
 }
 
 // CommitResponse represents a commit response
@@ -85,6 +125,9 @@ func (r *CommitRequest) Init() error {
 func (r *CommitRequest) Validate() error {
 	if r.Source == nil {
 		return fmt.Errorf("source was empty")
+	}
+	if (r.AuthorName == "") != (r.AuthorEmail == "") {
+		return fmt.Errorf("supply both authorName and authorEmail")
 	}
 	if r.Message == "" {
 		return fmt.Errorf("message was empty")

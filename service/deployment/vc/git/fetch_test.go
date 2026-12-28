@@ -109,7 +109,7 @@ func TestFetchSecrets(t *testing.T) {
 			if err := req.Validate(); err != nil {
 				t.Fatal(err)
 			}
-			method, err := req.auth(ctx)
+			method, err := httpsAuth(ctx, req.Origin.Credentials)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -149,7 +149,7 @@ func TestFetchRejectsUnsafeInput(t *testing.T) {
 			t.Fatal(err)
 		}
 		origin.Credentials = path
-		if _, err := (&FetchRequest{Origin: origin}).auth(ctx); err == nil {
+		if _, err := httpsAuth(ctx, origin.Credentials); err == nil {
 			t.Fatal("accepted missing or invalid token")
 		}
 	}

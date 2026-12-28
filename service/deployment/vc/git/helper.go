@@ -6,27 +6,10 @@ import (
 )
 
 func matchesOrigin(repository *git.Repository, resource *location.Resource) bool {
-	remotes, err := repository.Remotes()
-	if err != nil || len(remotes) == 0 {
+	// Pull uses the first URL of origin, never a matching secondary remote.
+	remote, err := repository.Remote("origin")
+	if err != nil || len(remote.Config().URLs) == 0 {
 		return false
 	}
-	for _, remote := range remotes {
-		if len(remote.Config().URLs) == 0 {
-			continue
-		}
-		for _, URL := range remote.Config().URLs {
-			if URL == resource.URL {
-				return true
-			}
-			actual := location.NewResource(URL)
-			if actual.Hostname() != resource.Hostname() {
-				continue
-			}
-			if actual.Path() != resource.Path() {
-				continue
-			}
-			return true
-		}
-	}
-	return false
+	return remote.Config().URLs[0] == resource.URL
 }
