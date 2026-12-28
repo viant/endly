@@ -2,6 +2,25 @@
 
 This service uses [Abstract File Storage](https://github.com/viant/afs).
 
+### Preview and apply local JSON changes
+
+`storage:patchJSON` verifies each existing string against `expected` before
+replacing it. Field paths use dot-separated object keys. The optional
+`remove` list deletes fields if present. The response lists `Changed` paths
+and reports whether the change was `Applied`. Preview is the default.
+Set `apply: true` to replace the local file by rename after all checks pass.
+
+```yaml
+pipeline:
+  preview:
+    action: storage:patchJSON
+    source:
+      URL: $WorkingDirectory(settings.json)
+    updates:
+      - {path: app.release, expected: v1, value: v2}
+    remove: [app.obsolete]
+```
+
 
 - [Introduction](#introduction)
 - [Usage](#usage)

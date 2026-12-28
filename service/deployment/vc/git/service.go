@@ -123,7 +123,18 @@ func (s *service) status(context *endly.Context, request *StatusRequest) (*Statu
 
 func (s *service) registerRoutes() {
 
-	//xx action route
+	s.Register(&endly.Route{
+		Action: "fetch",
+		RequestInfo: &endly.ActionInfo{
+			Description: "resolve an HTTPS branch and optionally fetch its objects without checkout",
+		},
+		RequestProvider:  func() interface{} { return &FetchRequest{} },
+		ResponseProvider: func() interface{} { return &FetchResponse{} },
+		Handler: func(ctx *endly.Context, request interface{}) (interface{}, error) {
+			return fetch(ctx, request.(*FetchRequest))
+		},
+	})
+
 	s.Register(&endly.Route{
 		Action: "checkout",
 		RequestInfo: &endly.ActionInfo{

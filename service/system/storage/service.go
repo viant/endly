@@ -21,6 +21,18 @@ type service struct {
 
 func (s *service) registerRoutes() {
 	s.Register(&endly.Route{
+		Action: "patchJSON",
+		RequestInfo: &endly.ActionInfo{
+			Description: "preview or atomically apply checked string replacements and removals in a local JSON file",
+		},
+		RequestProvider:  func() interface{} { return &PatchJSONRequest{} },
+		ResponseProvider: func() interface{} { return &PatchJSONResponse{} },
+		Handler: func(ctx *endly.Context, request interface{}) (interface{}, error) {
+			return patchJSON(request.(*PatchJSONRequest))
+		},
+	})
+
+	s.Register(&endly.Route{
 		Action: "copy",
 		RequestInfo: &endly.ActionInfo{
 			Description: "transfer content (files or directory structure) from source into destination, both source and destination can use local or remote file system (s3, gs, scp)",

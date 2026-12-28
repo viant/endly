@@ -11,6 +11,34 @@ This service uses gopkg.in/src-d/go-git.v4 git client
 
 ### Usage
 
+### Resolve or fetch a branch
+
+`vc/git:fetch` returns `Branch` and the full commit ID in `Revision`.
+Omit `dest` and `requireFiles` for a remote lookup. With a matching local
+clone, the action downloads missing Git objects without moving refs, writing
+`FETCH_HEAD`, or touching the index or working files. Unreferenced objects
+can be pruned by Git, so fetch again if the clone has been cleaned.
+
+```yaml
+pipeline:
+  upstream:
+    action: vc/git:fetch
+    origin:
+      URL: https://github.com/example/project.git
+      credentials: '~/.secret/project.json|blowfish://env/PROJECT_KEY'
+    branch: main
+    dest:
+      URL: $WorkingDirectory(../project)
+    requireFiles:
+      go.mod: '(?m)^module '
+```
+
+Use a canonical HTTPS URL. Redirects and URL credentials are rejected.
+For public repositories omit `credentials`. Private repositories accept a
+Scy `key` target, a plain token file, or a Scy `basic` target. Supply a secret
+reference only. For a token the Git username is `x-access-token`. For
+`basic` the stored username and password are used. The optional
+`requireFiles` expressions run against files in the resolved commit.
 
 ### Checkout/pull
 
