@@ -295,6 +295,24 @@ func (s *service) readOutput(location string) (string, error) {
 
 func (s *service) registerRoutes() {
 	s.Register(&endly.Route{
+		Action:           "launch",
+		RequestInfo:      &endly.ActionInfo{Description: "Launch a local child with literal arguments and optional file readiness"},
+		RequestProvider:  func() interface{} { return &LaunchRequest{} },
+		ResponseProvider: func() interface{} { return &LaunchResponse{} },
+		Handler: func(ctx *endly.Context, request interface{}) (interface{}, error) {
+			return launch(ctx, request.(*LaunchRequest))
+		},
+	})
+	s.Register(&endly.Route{
+		Action:           "terminate",
+		RequestInfo:      &endly.ActionInfo{Description: "Stop an owned local child by its launch handle and wait for exit"},
+		RequestProvider:  func() interface{} { return &TerminateRequest{} },
+		ResponseProvider: func() interface{} { return &StopResponse{} },
+		Handler: func(ctx *endly.Context, request interface{}) (interface{}, error) {
+			return &StopResponse{}, terminate(ctx, request.(*TerminateRequest))
+		},
+	})
+	s.Register(&endly.Route{
 		Action: "start",
 		RequestInfo: &endly.ActionInfo{
 			Description: "start process",
