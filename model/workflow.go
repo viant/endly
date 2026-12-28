@@ -14,7 +14,8 @@ type Workflow struct {
 	*TasksNode    `yaml:"pipeline"`  ///workflow tasks
 	// CredentialMap maps credential aliases to secret URLs (for example op://).
 	// Allowed only on the root workflow; nested workflows with this key fail.
-	CredentialMap map[string]string `yaml:"credentialMap,omitempty"`
+	CredentialMap   map[string]string `yaml:"credentialMap,omitempty"`
+	MinEndlyVersion string            `yaml:"minEndlyVersion,omitempty" json:"minEndlyVersion,omitempty"`
 }
 
 // Init validates this workflow

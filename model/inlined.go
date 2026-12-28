@@ -45,14 +45,15 @@ type MapEntry struct {
 
 // Inlined represents inline workflow
 type Inlined struct {
-	baseURL    string
-	tagPathURL string
-	name       string
-	Init       interface{}
-	Post       interface{}
-	Logging    *bool
-	Defaults   map[string]interface{}
-	Data       map[string]interface{}
+	baseURL         string
+	tagPathURL      string
+	name            string
+	Init            interface{}
+	Post            interface{}
+	Logging         *bool
+	Defaults        map[string]interface{}
+	Data            map[string]interface{}
+	MinEndlyVersion string `yaml:"minEndlyVersion,omitempty" json:"minEndlyVersion,omitempty"`
 	// CredentialMap maps credential aliases to secret URLs (for example op://).
 	// Allowed only on the root workflow; nested workflows with this key fail.
 	CredentialMap map[string]string `yaml:"credentialMap,omitempty"`
@@ -254,9 +255,10 @@ func (p *Inlined) AsWorkflow(name string, baseURL string) (*Workflow, error) {
 		TasksNode: &TasksNode{
 			Tasks: []*Task{},
 		},
-		Data:          p.Data,
-		CredentialMap: p.CredentialMap,
-		Source:        location.NewResource(toolbox.URLPathJoin(baseURL, name+".yaml")),
+		Data:            p.Data,
+		CredentialMap:   p.CredentialMap,
+		MinEndlyVersion: p.MinEndlyVersion,
+		Source:          location.NewResource(toolbox.URLPathJoin(baseURL, name+".yaml")),
 	}
 	var err error
 	if p.Init != nil {

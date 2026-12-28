@@ -796,6 +796,12 @@ func loadInlineWorkflow(ctx context.Context, URL string) (*workflow.RunRequest, 
 		return nil, fmt.Errorf("failed to locate workflow run request: %v %v", URL, err)
 	}
 
+	// Check the entry document before compiling templates or resolving inputs.
+	if request.Inlined != nil {
+		if err := workflow.CheckMinEndlyVersion(request.Inlined.MinEndlyVersion); err != nil {
+			return nil, fmt.Errorf("%s: %w", resource.URL, err)
+		}
+	}
 	request.Source = resource
 	if request.Name == "" {
 		request.Name = model.WorkflowSelector(URL).Name()

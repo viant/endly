@@ -441,6 +441,11 @@ func (s *Service) runWorkflow(upstreamContext *endly.Context, request *RunReques
 	}
 
 	isRoot := Last(upstreamContext) == nil
+	if isRoot {
+		if err := CheckMinEndlyVersion(workflow.MinEndlyVersion); err != nil {
+			return nil, fmt.Errorf("workflow %s: %w", workflow.Name, err)
+		}
+	}
 	if err = applyCredentialMap(upstreamContext, request, workflow, isRoot); err != nil {
 		return nil, err
 	}

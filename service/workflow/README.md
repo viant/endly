@@ -12,6 +12,25 @@ An explicit `params` map supplies the child parameters, including an empty map.
 Inline pipeline requests resolve action outputs when their actions execute;
 rerunning a retained workflow uses the current invocation's outputs.
 
+### Require a minimum Endly version
+
+Declare `minEndlyVersion` once at the top of the entry YAML file.
+
+```yaml
+minEndlyVersion: "0.96.2"
+pipeline:
+  ready:
+    action: nop
+```
+
+Endly compares the minimum with `endly -v` using semantic version ordering.
+An optional leading `v` is accepted. A malformed version or an older runtime
+fails the run before workflow initialization and actions. Omitting the field
+keeps the existing behavior. When a file runs as a nested workflow its own
+minimum is ignored. Launching that file directly makes it the entry workflow.
+
+Use a binary that supports this check. Older binaries may ignore the field.
+
 ### Limit concurrent actions
 
 Set `asyncLimit` on a `multiAction` task to bound the number of its async
