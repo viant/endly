@@ -73,6 +73,7 @@ type UnloadWorkflowRequest struct {
 }
 
 type RunWorkflowRequest struct {
+	CompactEvents     bool                   `json:"compactEvents,omitempty" description:"omit successful event payloads while keeping lifecycle, counts and failures"`
 	SessionID         string                 `json:"sessionId"`
 	Workflow          string                 `json:"workflow"`
 	Tasks             string                 `json:"tasks,omitempty"`
@@ -89,6 +90,7 @@ type RunWorkflowRequest struct {
 }
 
 type RunActionRequest struct {
+	CompactEvents bool                   `json:"compactEvents,omitempty" description:"omit successful event payloads while keeping lifecycle, counts and failures"`
 	SessionID     string                 `json:"sessionId"`
 	Service       string                 `json:"service"`
 	Action        string                 `json:"action"`
@@ -134,6 +136,7 @@ type Operation struct {
 	debugger      *debug.Debugger
 	eventQueue    chan *queuedEvent
 	eventDone     chan struct{}
+	eventHead     int // Index of the oldest retained event in a live operation.
 	droppedEvents int64
 }
 

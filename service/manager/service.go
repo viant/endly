@@ -414,6 +414,11 @@ func (s *Service) authorizeAction(service, action string) error {
 }
 
 func (s *Service) GetOperation(sessionID, operationID string) (*Operation, error) {
+	return s.operationSnapshot(sessionID, operationID, false)
+}
+
+// Waiters only need a snapshot once the operation reaches a terminal state.
+func (s *Service) operationSnapshot(sessionID, operationID string, terminalOnly bool) (*Operation, error) {
 	session, err := s.lookup(sessionID)
 	if err != nil {
 		return nil, err
@@ -423,6 +428,9 @@ func (s *Service) GetOperation(sessionID, operationID string) (*Operation, error
 	operation := session.operations[operationID]
 	if operation == nil {
 		return nil, fmt.Errorf("operation %q was not found", operationID)
+	}
+	if terminalOnly && operation.Status != OperationSucceeded && operation.Status != OperationFailed && operation.Status != OperationCancelled {
+		return nil, nil
 	}
 	return cloneOperation(operation), nil
 }
@@ -435,9 +443,7 @@ func (s *Service) ListOperations(sessionID string) (*ListOperationsResponse, err
 	session.mu.RLock()
 	result := &ListOperationsResponse{SessionID: sessionID, Operations: make([]*Operation, 0, len(session.operations))}
 	for _, operation := range session.operations {
-		copy := cloneOperation(operation)
-		copy.Events = nil
-		result.Operations = append(result.Operations, copy)
+		result.Operations = append(result.Operations, cloneOperationSummary(operation))
 	}
 	session.mu.RUnlock()
 	sort.Slice(result.Operations, func(i, j int) bool { return result.Operations[i].CreatedAt.Before(result.Operations[j].CreatedAt) })
@@ -755,7 +761,32 @@ func cloneLoaded(source *LoadedWorkflow) *LoadedWorkflow {
 	return &copy
 }
 
+// retainEvent runs under the session lock. Once full, overwrite the oldest
+// slot in place and restore chronological order only when serving a snapshot.
+func (o *Operation) retainEvent(event *OperationEvent, limit int) {
+	if len(o.Events) < limit {
+		o.Events = append(o.Events, event)
+		return
+	}
+	o.Events[o.eventHead] = event
+	o.eventHead++
+	if o.eventHead == len(o.Events) {
+		o.eventHead = 0
+	}
+	atomic.AddInt64(&o.droppedEvents, 1)
+}
+
 func cloneOperation(source *Operation) *Operation {
+	result := cloneOperationSummary(source)
+	if source != nil && len(source.Events) > 0 {
+		result.Events = make([]*OperationEvent, len(source.Events))
+		n := copy(result.Events, source.Events[source.eventHead:])
+		copy(result.Events[n:], source.Events[:source.eventHead])
+	}
+	return result
+}
+
+func cloneOperationSummary(source *Operation) *Operation {
 	if source == nil {
 		return nil
 	}
@@ -784,7 +815,6 @@ func cloneOperation(source *Operation) *Operation {
 			copy.Status = "paused"
 		}
 	}
-	copy.Events = append([]*OperationEvent(nil), source.Events...)
 	if source.Result != nil {
 		copy.Result = map[string]interface{}{}
 		for key, value := range source.Result {

@@ -68,7 +68,8 @@ func (s *Service) executeWorkflow(session *Session, operationID string, input *R
 	session.context.SetBackground(operationContext)
 	session.context.SetLogging(logging)
 	session.context.Debugger = operationDebugger
-	stopEvents := s.startEventPump(session, operation, originalListener, input.Callbacks)
+	compact := input.CompactEvents && !input.Debug && len(input.Callbacks) == 0
+	stopEvents := s.startEventPump(session, operation, originalListener, input.Callbacks, compact)
 	defer stopEvents()
 
 	defer func() {
@@ -94,6 +95,7 @@ func (s *Service) executeWorkflow(session *Session, operationID string, input *R
 		Params:            input.Params,
 		PublishParameters: publishParameters,
 		SharedState:       sharedState,
+		OmitInitState:     compact,
 	}
 	response := &workflow.RunResponse{}
 	err := endly.Run(session.context, runRequest, response)
@@ -157,7 +159,7 @@ func (s *Service) executeAction(session *Session, operationID string, input *Run
 	originalListener := session.context.Listener
 	session.context.SetBackground(operationContext)
 	session.context.SetLogging(logging)
-	stopEvents := s.startEventPump(session, operation, originalListener, input.Callbacks)
+	stopEvents := s.startEventPump(session, operation, originalListener, input.Callbacks, input.CompactEvents && len(input.Callbacks) == 0)
 	defer stopEvents()
 	defer func() {
 		cancel()
@@ -213,7 +215,7 @@ func (s *Service) executeAction(session *Session, operationID string, input *Run
 	operation.Result = map[string]interface{}{"response": encodable(response), "sessionId": session.info.SessionID}
 }
 
-func (s *Service) startEventPump(session *Session, operation *Operation, original msg.Listener, callbacks []Callback) func() {
+func (s *Service) startEventPump(session *Session, operation *Operation, original msg.Listener, callbacks []Callback, compact bool) func() {
 	operation.eventQueue = make(chan *queuedEvent, 256)
 	operation.eventDone = make(chan struct{})
 	var sequence int64
@@ -233,13 +235,7 @@ func (s *Service) startEventPump(session *Session, operation *Operation, origina
 			session.mu.Lock()
 			current := session.operations[operation.ID]
 			if current != nil {
-				if len(current.Events) < s.maxEvents {
-					current.Events = append(current.Events, operationEvent)
-				} else {
-					copy(current.Events, current.Events[1:])
-					current.Events[len(current.Events)-1] = operationEvent
-					atomic.AddInt64(&current.droppedEvents, 1)
-				}
+				current.retainEvent(operationEvent, s.maxEvents)
 			}
 			session.mu.Unlock()
 			for _, callback := range callbacks {
@@ -251,7 +247,7 @@ func (s *Service) startEventPump(session *Session, operation *Operation, origina
 		}
 	}()
 	session.context.SetListener(func(event msg.Event) {
-		immutable := snapshotEvent(event)
+		immutable := snapshotEvent(event, compact)
 		if immutable.PassedAssertions+immutable.FailedAssertions > 0 {
 			session.mu.Lock()
 			if current := session.operations[operation.ID]; current != nil {
@@ -277,8 +273,33 @@ func (s *Service) startEventPump(session *Session, operation *Operation, origina
 	}
 }
 
-func snapshotEvent(event msg.Event) *queuedEvent {
+func snapshotEvent(event msg.Event, compact bool) *queuedEvent {
 	result := &queuedEvent{Type: callbackEventName(event), EndlyType: event.Type(), Timestamp: event.Timestamp().UTC()}
+	var validations []*assertly.Validation
+	asserted, isAssertion := event.Value().(interface{ Assertion() []*assertly.Validation })
+	if isAssertion {
+		validations = asserted.Assertion()
+		for _, validation := range validations {
+			if validation != nil {
+				result.PassedAssertions += validation.PassedCount
+				result.FailedAssertions += validation.FailedCount
+			}
+		}
+	}
+	if compact && result.FailedAssertions == 0 {
+		switch event.Value().(type) {
+		case *workflow.WorkflowStartEvent, *workflow.WorkflowEndEvent,
+			*model.TaskStartEvent, *model.TaskEndEvent, *msg.ErrorEvent, *workflow.PrintRequest:
+			// Preserve the workflow path, errors and explicit prints.
+		case *model.ActivityEndEvent:
+			result.ActivityEnd = true
+			return result
+		case *model.Activity:
+			// Keep the service/action metadata without serializing the request.
+		default:
+			return result
+		}
+	}
 	if reporter, ok := event.Value().(msg.Reporter); ok {
 		result.Messages = cloneMessages(reporter.Messages())
 	}
@@ -298,26 +319,22 @@ func snapshotEvent(event msg.Event) *queuedEvent {
 		activity.Response = nil
 		activity.ServiceResponse = nil
 		result.Activity = &activity
-		result.Value = map[string]interface{}{
+		fields := map[string]interface{}{
 			"Service": value.Service,
 			"Action":  value.Action,
-			"Request": encodable(value.Request),
 			"TagID":   value.TagID,
 		}
+		if !compact {
+			fields["Request"] = encodable(value.Request)
+		}
+		result.Value = fields
 	case *model.ActivityEndEvent:
 		result.ActivityEnd = true
 		result.Value = map[string]interface{}{"Response": encodable(value.Response)}
 	default:
 		result.Value = nil
 	}
-	if asserted, ok := event.Value().(interface{ Assertion() []*assertly.Validation }); ok {
-		validations := asserted.Assertion()
-		for _, validation := range validations {
-			if validation != nil {
-				result.PassedAssertions += validation.PassedCount
-				result.FailedAssertions += validation.FailedCount
-			}
-		}
+	if isAssertion {
 		result.Value = encodable(validations)
 	}
 	return result
@@ -355,13 +372,9 @@ func (s *Service) WaitOperation(ctx context.Context, sessionID, operationID stri
 	ticker := time.NewTicker(25 * time.Millisecond)
 	defer ticker.Stop()
 	for {
-		operation, err := s.GetOperation(sessionID, operationID)
-		if err != nil {
-			return nil, err
-		}
-		switch operation.Status {
-		case OperationSucceeded, OperationFailed, OperationCancelled:
-			return operation, nil
+		operation, err := s.operationSnapshot(sessionID, operationID, true)
+		if err != nil || operation != nil {
+			return operation, err
 		}
 		select {
 		case <-ctx.Done():
