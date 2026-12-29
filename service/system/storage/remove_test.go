@@ -9,6 +9,23 @@ import (
 	"testing"
 )
 
+func TestRemoveRejectsInvalidAssetBeforeDeleting(t *testing.T) {
+	ctx := endly.New().NewContext(nil)
+	store := UseMemoryService(ctx)
+	valid := location.NewResource("mem://127.0.0.1/test/storageRemove/valid")
+	if err := store.Upload(context.Background(), valid.URL, 0600, strings.NewReader("keep")); err != nil {
+		t.Fatal(err)
+	}
+	for _, invalid := range []*location.Resource{{}, nil} {
+		response, err := (&service{}).Remove(ctx, NewRemoveRequest(valid, invalid))
+		assert.Error(t, err)
+		assert.Empty(t, response.Removed)
+		exists, err := store.Exists(context.Background(), valid.URL)
+		assert.NoError(t, err)
+		assert.True(t, exists)
+	}
+}
+
 func TestService_Remove(t *testing.T) {
 
 	var useCases = []struct {

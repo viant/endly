@@ -27,13 +27,19 @@ func (s *service) Remove(context *endly.Context, request *RemoveRequest) (*Remov
 
 // Remove removes supplied assets
 func (s *service) remove(context *endly.Context, request *RemoveRequest, response *RemoveResponse) error {
+	if err := request.Validate(); err != nil {
+		return err
+	}
 	fs, err := StorageService(context, request.Assets...)
 	if err != nil {
 		return err
 	}
 	for _, resource := range request.Assets {
-		resource, _ = removeResource(context, resource, fs)
-		response.Removed = append(response.Removed, resource.URL)
+		removed, err := removeResource(context, resource, fs)
+		if err != nil {
+			return err
+		}
+		response.Removed = append(response.Removed, removed.URL)
 	}
 	return nil
 }
@@ -58,6 +64,11 @@ func NewRemoveRequest(assets ...*location.Resource) *RemoveRequest {
 func (r *RemoveRequest) Validate() error {
 	if len(r.Assets) == 0 {
 		return errors.New("assets was empty")
+	}
+	for _, resource := range r.Assets {
+		if resource == nil || resource.URL == "" {
+			return errors.New("each removal asset requires a URL")
+		}
 	}
 	return nil
 }
