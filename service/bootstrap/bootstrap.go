@@ -145,6 +145,7 @@ func init() {
 	flag.String("i", "", "<coma separated tagID list> to filter")
 
 	flag.String("selector-mode", "legacy", "task selector mode: legacy or path (dotted paths in selector order)")
+	flag.Bool("compact", false, "show summaries, explicit workflow prints and failures without retaining action traces")
 	flag.String("t", "*", "<task/s to run>, t='?' to list all tasks for selected workflow")
 
 	flag.String("l", "logs", "<log directory>")
@@ -772,6 +773,9 @@ func getRunRequestWithOptions(flagset map[string]string) (*workflow.RunRequest, 
 	}
 	if value, ok := flagset["x"]; ok {
 		request.SummaryFormat = value
+	}
+	if value, ok := flagset["compact"]; ok {
+		request.Compact = toolbox.AsBoolean(value)
 	}
 	err = request.Init()
 	if value, ok := flagset["i"]; ok {

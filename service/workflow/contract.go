@@ -17,6 +17,7 @@ import (
 
 // RunRequest represents workflow runWorkflow request
 type RunRequest struct {
+	Compact           bool                   `description:"CLI summary, explicit prints and failures only; omit per-action traces"`
 	FailOnAssertion   bool                   `description:"return an error if any assertion in this workflow scope fails; default preserves nonfatal assertions"`
 	EnableLogging     bool                   `description:"flag to enable logging"`
 	LogDirectory      string                 `description:"log directory"`

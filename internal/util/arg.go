@@ -1,6 +1,7 @@
 package util
 
 import (
+	"flag"
 	"fmt"
 	"github.com/viant/toolbox"
 	"github.com/viant/toolbox/data"
@@ -20,7 +21,7 @@ func GetArguments(baseURLs ...string) (map[string]interface{}, error) {
 		for i := offset; i < len(os.Args); i++ {
 			var candidate = os.Args[i]
 			if strings.HasPrefix(candidate, "-") {
-				if !strings.Contains(candidate, "=") {
+				if !strings.Contains(candidate, "=") && !isBooleanFlag(candidate) {
 					i++
 				}
 				continue
@@ -49,6 +50,15 @@ func GetArguments(baseURLs ...string) (map[string]interface{}, error) {
 		args.SetValue(toolbox.AsString(arguments[i]), arguments[i+1])
 	}
 	return args, nil
+}
+
+func isBooleanFlag(arg string) bool {
+	f := flag.Lookup(strings.TrimLeft(arg, "-"))
+	if f == nil {
+		return false
+	}
+	value, ok := f.Value.(interface{ IsBoolFlag() bool })
+	return ok && value.IsBoolFlag()
 }
 
 func normalizeArgument(baseURLs []string, value string) (interface{}, error) {

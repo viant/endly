@@ -281,12 +281,19 @@ func (r *Runner) processActivityStart(event msg.Event) bool {
 	}
 	if activity.TagIndex != "" {
 		r.repeated.Reset()
-		r.printShortMessage(messageTypeAction, activity.TagID, messageTypeAction, "tag.id")
+		if !r.compact() {
+			r.printShortMessage(messageTypeAction, activity.TagID, messageTypeAction, "tag.id")
+		}
 		if activity.TagDescription != "" {
-			r.printShortMessage(messageTypeTagDescription, activity.TagDescription, messageTypeTagDescription, "use case")
+			if !r.compact() {
+				r.printShortMessage(messageTypeTagDescription, activity.TagDescription, messageTypeTagDescription, "use case")
+			}
 			eventTag := r.EventTag()
 			eventTag.Description = activity.TagDescription
 		}
+	}
+	if r.compact() {
+		return true
 	}
 	info := activity.Description
 	if info == "" {
@@ -318,6 +325,11 @@ func (r *Runner) processEvent(event msg.Event, filter map[string]bool) {
 
 	if r.processAssertable(event) {
 		return
+	}
+	if r.compact() {
+		if _, ok := event.Value().(*workflow.PrintRequest); !ok {
+			return
+		}
 	}
 	if !event.IsLoggable() {
 		return
@@ -487,7 +499,14 @@ func (r *Runner) reportAssertion(event msg.Event, validations ...*assertly.Valid
 			eventTag.FailedCount += validation.FailedCount
 		}
 		eventTag.PassedCount += validation.PassedCount
-		eventTag.AddEvent(msg.NewEventWithInit(validation, event.Init()))
+		if r.compact() {
+			if !validation.HasFailure() {
+				continue
+			}
+			eventTag.AddEvent(msg.NewEvent(validation))
+		} else {
+			eventTag.AddEvent(msg.NewEventWithInit(validation, event.Init()))
+		}
 		messageInfo := "OK"
 		messageType := msg.MessageStyleSuccess
 		if validation.FailedCount > 0 {
@@ -610,9 +629,21 @@ func (r *Runner) reportTagSummary() {
 	}
 }
 
+func (r *Runner) compact() bool {
+	return r.request != nil && r.request.Compact
+}
+
 func (r *Runner) reportEvent(context *endly.Context, event msg.Event, filter map[string]bool) error {
 	eventTag := r.EventTag()
 	r.processEvent(event, filter)
+	if r.compact() {
+		// The report needs the first timestamp, counts and failed validations.
+		// Dropping Init links here also frees request bodies and fixture data.
+		if len(eventTag.Events) == 0 {
+			eventTag.AddEvent(reportEventTime{Event: msg.NewEvent(""), at: event.Timestamp()})
+		}
+		return nil
+	}
 	eventTag.AddEvent(retainReportEvent(event))
 	return nil
 }
@@ -689,6 +720,9 @@ func (r *Runner) printSummary() {
 // Run run Caller for the supplied run request and runner options.
 func (r *Runner) Run(request *workflow.RunRequest) (err error) {
 	r.request = request
+	if request.Compact && !request.EnableLogging {
+		request.OmitInitState = true
+	}
 	r.context = r.manager.NewContext(toolbox.NewContext())
 	//init shared session
 	exec.TerminalSessions(r.context)
