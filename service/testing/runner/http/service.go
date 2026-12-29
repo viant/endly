@@ -15,6 +15,7 @@ import (
 	"github.com/viant/toolbox"
 	"github.com/viant/toolbox/data"
 	"io/ioutil"
+	"maps"
 	"net"
 	"net/http"
 	"strings"
@@ -117,7 +118,16 @@ func (s *service) sendRequest(context *endly.Context, client *http.Client, reque
 			response = sendGroupResponse.NewResponse()
 		}
 		response.Merge(httpResponse, expectBinary)
-		response.UpdateCookies(cookies)
+		if len(response.Cookies) > 0 {
+			// Cloned workflows inherit the same nested map. Publish a new
+			// snapshot so parallel senders never write into that map.
+			cookies = maps.Clone(cookies)
+			if cookies == nil {
+				cookies = data.NewMap()
+			}
+			response.UpdateCookies(cookies)
+			state.Put("cookies", cookies)
+		}
 		sessionCookies.AddCookies(httpResponse.Cookies()...)
 		err = response.TransformBodyIfNeeded(context, request)
 		if request.DataSource == "response" {
