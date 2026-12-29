@@ -325,6 +325,29 @@ pipeline:
 ```
 
 
+### Download a table
+
+Use `CSVTable` for CSV files or `XLSXTable` for the first worksheet of a workbook.
+The first row supplies unique, nonempty column names. The result contains
+ordered `columns` and `rows` keyed by column name. Cells remain strings, including
+leading zeroes. The workbook reader uses displayed values.
+
+```yaml
+pipeline:
+  download:
+    action: storage:download
+    source: {URL: 'report.csv'}
+    udf: CSVTable
+    destKey: report
+  verify:
+    action: validator:assert
+    actual: $report
+    expect:
+      columns: [Code, Label]
+      '@length@rows': 1
+      rows: [{Code: '001', Label: North}]
+```
+
 ### Assets udf transformation.
 
 When transferring data you can apply transformation to each transferred asset using pre defined UDF:

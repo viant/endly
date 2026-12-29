@@ -27,6 +27,8 @@ func init() {
 	endly.PredefinedUdfs["IsJSON"] = buildin.IsJSON
 	endly.PredefinedUdfs["AsJSONMap"] = buildin.AsJSONMap
 	endly.PredefinedUdfs["InspectXLSX"] = buildin.InspectXLSX
+	endly.PredefinedUdfs["CSVTable"] = buildin.CSVTable
+	endly.PredefinedUdfs["XLSXTable"] = buildin.XLSXTable
 	endly.PredefinedUdfs["WorkingDirectory"] = buildin.WorkingDirectory
 	endly.PredefinedUdfs["Pwd"] = buildin.WorkingDirectory
 	endly.PredefinedUdfs["HasResource"] = buildin.HasResource
