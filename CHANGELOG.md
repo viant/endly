@@ -1,4 +1,8 @@
 ## Unreleased
+  * workflow: set `omitInitState: true` on a `workflow:run` action to omit
+    state snapshots from initialization events for that workflow and its
+    descendants. Variables, assertion results and event order are preserved.
+    Async workers release buffered events after replay.
   * webdriver: added a Playwright-inspired `page`/`locator`/`expect` DSL,
     cancellation-aware polling, explicit validation reporting, existing Chrome
     attachment through `debuggerAddress`, and tab discovery/switch/new/close

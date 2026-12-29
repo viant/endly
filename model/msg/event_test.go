@@ -26,3 +26,17 @@ func TestEvent_Type(t *testing.T) {
 		assert.EqualValues(t, "<nil>", event.Type())
 	}
 }
+
+func TestEventsDrain(t *testing.T) {
+	buffer := NewEvents()
+	publish := buffer.AsListener()
+	first, second := NewEvent("first"), NewEvent("second")
+	publish(first)
+	publish(second)
+	drained := buffer.Drain()
+	assert.Nil(t, buffer.Events)
+	third := NewEvent("third")
+	publish(third)
+	assert.Equal(t, []Event{first, second}, drained)
+	assert.Equal(t, []Event{third}, buffer.Drain())
+}

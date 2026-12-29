@@ -500,6 +500,7 @@ func (s *Service) runWorkflow(upstreamContext *endly.Context, request *RunReques
 	process := model.NewProcess(workflow.Source, workflow, upstreamProcess)
 	process.AddTagIDs(strings.Split(request.TagIDs, ",")...)
 	process.StrictTagIDs = process.StrictTagIDs || request.SelectorMode == "path"
+	process.OmitInitState = process.OmitInitState || request.OmitInitState
 	Push(upstreamContext, process)
 
 	process.State = data.NewMap()
@@ -544,7 +545,11 @@ func (s *Service) runWorkflow(upstreamContext *endly.Context, request *RunReques
 	))
 	defer restore()
 
-	context.Publish(NewInitEvent(request.Tasks, state))
+	if process.OmitInitState {
+		context.Publish(&InitEvent{Tasks: request.Tasks})
+	} else {
+		context.Publish(NewInitEvent(request.Tasks, state))
+	}
 
 	taskSelector := model.TasksSelector(request.Tasks)
 

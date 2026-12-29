@@ -15,6 +15,7 @@ type Process struct {
 	TagIDs          map[string]bool
 	HasTagID        bool
 	StrictTagIDs    bool
+	OmitInitState   bool
 	SelectedTagHits *int64
 	Workflow        *Workflow
 	Task            *Task
@@ -83,6 +84,7 @@ func NewProcess(source *location.Resource, workflow *Workflow, upstream *Process
 	process.SelectedTagHits = new(int64)
 	if upstream != nil {
 		process.StrictTagIDs = upstream.StrictTagIDs
+		process.OmitInitState = upstream.OmitInitState
 		process.SelectedTagHits = upstream.SelectedTagHits
 	}
 	if upstream != nil && len(upstream.TagIDs) > 0 {

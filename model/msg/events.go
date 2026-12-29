@@ -17,6 +17,15 @@ func (e *Events) AsListener() Listener {
 	}
 }
 
+// Drain transfers the buffered events to the caller in publication order.
+func (e *Events) Drain() []Event {
+	e.mux.Lock()
+	defer e.mux.Unlock()
+	events := e.Events
+	e.Events = nil
+	return events
+}
+
 // NewEvents creates a new events
 func NewEvents() *Events {
 	return &Events{

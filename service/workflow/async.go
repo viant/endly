@@ -62,7 +62,9 @@ func (s *Service) runAsyncActions(parent *endly.Context, process *model.Process,
 		workers.Wait()
 		// Publish serially in declaration order, after all writes are complete.
 		for _, j := range jobs {
-			for _, event := range j.events.Events {
+			// The cloned context keeps its listener until Close. Release the
+			// buffer as soon as its events have been replayed.
+			for _, event := range j.events.Drain() {
 				parent.Publish(event)
 			}
 		}
