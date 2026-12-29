@@ -51,9 +51,21 @@ func (t *TasksNode) appendControlTask(source *TasksNode, name string) {
 			return
 		}
 	}
-	if task, err := source.Task(name); err == nil {
+	if task, err := source.ControlTask(name); err == nil {
 		t.Tasks = append(t.Tasks, task)
 	}
+}
+
+// ControlTask resolves a catch or defer in the scope that declared it.
+// Older workflows can also refer to a nested task by name.
+func (t *TasksNode) ControlTask(name string) (*Task, error) {
+	name = strings.TrimSpace(name)
+	for _, candidate := range t.Tasks {
+		if candidate.Name == name {
+			return candidate, nil
+		}
+	}
+	return t.Task(name)
 }
 
 // Task returns a task for supplied name

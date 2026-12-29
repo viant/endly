@@ -620,8 +620,11 @@ func (s *Service) runDeferredTask(context *endly.Context, process *model.Process
 	if parent.DeferredTask == "" {
 		return nil
 	}
-	task, _ := parent.Task(parent.DeferredTask)
-	_, err := s.runTask(context, process, task)
+	task, err := parent.ControlTask(parent.DeferredTask)
+	if err != nil {
+		return err
+	}
+	_, err = s.runTask(context, process, task)
 	return err
 }
 
@@ -642,7 +645,7 @@ func (s *Service) runOnErrorTask(context *endly.Context, process *model.Process,
 		processErr = toolbox.DeleteEmptyKeys(processErr)
 		errorJSON, err := toolbox.AsIndentJSONText(processErr)
 		state.Put("errorJSON", errorJSON)
-		task, e := parent.Task(parent.OnErrorTask)
+		task, e := parent.ControlTask(parent.OnErrorTask)
 		if e != nil {
 			return fmt.Errorf("failed to catch: %v, %v", err, e)
 		}

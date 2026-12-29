@@ -31,6 +31,23 @@ func TestTasksNodeSelectKeepsControlTasksWithoutReorderingSelection(t *testing.T
 	require.Equal(t, []string{"task2", "task1", "task2", "catch", "defer"}, selectedTaskNames(selected.Tasks))
 }
 
+func TestControlTaskResolvesDeclaringScope(t *testing.T) {
+	child, inner, outer := NewTask("child", false), NewTask("cleanup", false), NewTask("cleanup", false)
+	child.Tasks = Tasks{inner}
+	root := &TasksNode{Tasks: Tasks{child, outer}, DeferredTask: "cleanup"}
+	task, err := root.ControlTask("cleanup")
+	require.NoError(t, err)
+	require.Same(t, outer, task)
+	// Normal task lookup keeps its legacy depth-first traversal.
+	task, err = root.Task("cleanup")
+	require.NoError(t, err)
+	require.Same(t, inner, task)
+	root.Tasks = Tasks{child}
+	task, err = root.ControlTask("cleanup")
+	require.NoError(t, err)
+	require.Same(t, inner, task)
+}
+
 func selectedTaskNames(tasks Tasks) []string {
 	result := make([]string, 0, len(tasks))
 	for _, task := range tasks {
