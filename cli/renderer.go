@@ -2,16 +2,16 @@ package cli
 
 import (
 	"fmt"
-	"github.com/logrusorgru/aurora"
-	"github.com/viant/toolbox"
 	"io"
 	"os"
-	"os/exec"
-	"strconv"
 	"strings"
+
+	"github.com/logrusorgru/aurora"
+	"github.com/viant/toolbox"
+	"golang.org/x/term"
 )
 
-var minColumns = 120
+const defaultColumns = 120
 
 var colors = map[string]func(arg interface{}) aurora.Value{
 	"red":   aurora.Red,
@@ -32,7 +32,7 @@ type Renderer struct {
 	ErrorColor     string
 	writer         io.Writer
 	minColumns     int
-	lines          int
+	terminal       *os.File
 	pendingNewLine bool
 }
 
@@ -79,24 +79,14 @@ func (r *Renderer) ColorText(text string, textColors ...string) string {
 	return text
 }
 
-// Columns reutnrs terminal column count
+// Columns follows terminal resizes. Redirected output uses a fixed width.
 func (r *Renderer) Columns() int {
-	cmd := exec.Command("stty", "size")
-	cmd.Stdin = os.Stdin
-	output, err := cmd.Output()
-	if err == nil && len(output) > 0 {
-		parts := strings.Split(string(output), " ")
-		if len(parts) > 1 {
-			r.lines, err = strconv.Atoi(strings.TrimSpace(parts[1]))
-			if err != nil {
-				r.lines = minColumns
-			}
+	if r.terminal != nil {
+		if width, _, err := term.GetSize(int(r.terminal.Fd())); err == nil && width > r.minColumns {
+			return width
 		}
 	}
-	if r.lines < minColumns {
-		r.lines = minColumns
-	}
-	return r.lines
+	return r.minColumns
 }
 
 func (r *Renderer) getColumnSize(headers []string, data [][]string, maxSize int) (int, []int) {
@@ -212,9 +202,16 @@ func (r *Renderer) PrintTable(caption string, headers []string, data [][]string,
 
 // NewRenderer creates a new renderer
 func NewRenderer(writer io.Writer, minColumns int) *Renderer {
-	return &Renderer{
+	if minColumns <= 0 {
+		minColumns = defaultColumns
+	}
+	r := &Renderer{
 		ErrorColor: "red",
 		minColumns: minColumns,
 		writer:     writer,
 	}
+	if file, ok := writer.(*os.File); ok && term.IsTerminal(int(file.Fd())) {
+		r.terminal = file
+	}
+	return r
 }
