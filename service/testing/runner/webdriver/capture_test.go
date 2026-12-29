@@ -1,6 +1,10 @@
 package webdriver
 
-import "testing"
+import (
+	"strings"
+	"testing"
+	"unsafe"
+)
 
 func TestCapture_ParsePerformanceLogMessage_Object(t *testing.T) {
 	raw := `{"message":{"method":"Network.requestWillBeSent","params":{"requestId":"1","request":{"url":"https://example.com","method":"GET","headers":{"Authorization":"secret","X":"1"}}}}}`
@@ -50,10 +54,17 @@ func TestCapture_RedactHeaders(t *testing.T) {
 }
 
 func TestCapture_CapBody(t *testing.T) {
-	body := "1234567890"
+	body := strings.Repeat("1234567890", 1000)
 	c := capBody(body, false, 4)
 	if c.Data != "1234" || !c.Truncated {
 		t.Fatalf("unexpected cap: %#v", c)
+	}
+	if unsafe.StringData(c.Data) == unsafe.StringData(body) {
+		t.Fatal("truncated body retains the full response allocation")
+	}
+	full := capBody(body, false, len(body))
+	if full.Truncated || full.Data != body || unsafe.StringData(full.Data) != unsafe.StringData(body) {
+		t.Fatal("uncapped bodies should pass through unchanged without copying")
 	}
 }
 

@@ -752,8 +752,12 @@ func (s *service) callWebElementOnce(context *endly.Context, session *Session, r
 			}); err != nil && err.Error() != "nil return value" {
 				return response, err
 			}
-			if err = timedInteraction(session.timings, "element.motion", func() error { return waitForElementMotion(session.driver, element, 2*time.Second) }); err != nil {
-				return response, err
+			// Direct CDP also serves clicks outside this service (e.g. checkbox
+			// labels). Its Click method owns the motion wait for both paths.
+			if _, direct := element.(*directCDPElement); !direct {
+				if err = timedInteraction(session.timings, "element.motion", func() error { return waitForElementMotion(session.driver, element, 2*time.Second) }); err != nil {
+					return response, err
+				}
 			}
 		}
 		err = timedInteraction(session.timings, "element.invoke", func() error { return s.call(context, element, request.Call, callResponse, elementPath...) })

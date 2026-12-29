@@ -974,7 +974,13 @@ func (e *directCDPElement) evaluate(body string, args ...interface{}) (interface
 }
 
 func (e *directCDPElement) Click() error {
-	endTiming := startInteractionPhase(e.driver.timings.Load(), "native.click")
+	timings := e.driver.timings.Load()
+	if err := timedInteraction(timings, "element.motion", func() error {
+		return waitForElementMotion(e.driver, e, 2*time.Second)
+	}); err != nil {
+		return err
+	}
+	endTiming := startInteractionPhase(timings, "native.click")
 	defer endTiming()
 	// Native select popups are outside the page's clickable viewport. An
 	// option's rectangle is therefore not a reliable CDP mouse target.
@@ -991,11 +997,6 @@ if(!this.selected){
   select.dispatchEvent(new Event('change',{bubbles:true}));
 }
 return true;`)
-		return err
-	}
-	// Checkbox helpers click associated labels directly, bypassing the service's
-	// ordinary Click path. Every coordinate click must wait for ancestor motion.
-	if err := waitForElementMotion(e.driver, e, 2*time.Second); err != nil {
 		return err
 	}
 	connection, err := e.driver.currentConnection()
@@ -1065,20 +1066,26 @@ return true;`)
 func (e *directCDPElement) clickableCenter(timeout time.Duration) (float64, float64, error) {
 	endTiming := startInteractionPhase(e.driver.timings.Load(), "native.hit_test")
 	defer endTiming()
-	if err := e.driver.bringToFront(); err != nil {
-		return 0, 0, err
-	}
 	deadline := time.Now().Add(timeout)
 	var previousX, previousY float64
-	stable := false
+	stable, refocused := false, false
 	for {
-		value, err := e.evaluate(`this.scrollIntoView({block:'center',inline:'center',behavior:'instant'});const r=this.getBoundingClientRect();const x=r.left+r.width/2,y=r.top+r.height/2;const hit=document.elementFromPoint(x,y);return {x,y,hit:Boolean(hit&&(hit===this||this.contains(hit)))};`)
+		value, err := e.evaluate(`if(arguments[0])this.scrollIntoView({block:'center',inline:'center',behavior:'instant'});const r=this.getBoundingClientRect();const x=r.left+r.width/2,y=r.top+r.height/2;const hit=document.elementFromPoint(x,y);return {x,y,hit:Boolean(hit&&(hit===this||this.contains(hit))),hidden:document.hidden};`, !stable)
 		if err != nil {
 			return 0, 0, err
 		}
 		point, ok := value.(map[string]interface{})
 		if !ok {
 			return 0, 0, fmt.Errorf("click target point unavailable")
+		}
+		// The motion wait already activated this page. Only bring it forward
+		// again if another target took over, then recheck both samples.
+		if point["hidden"] == true && !refocused {
+			if err := e.driver.bringToFront(); err != nil {
+				return 0, 0, err
+			}
+			refocused, stable = true, false
+			continue
 		}
 		x, y := toFloat64(point["x"]), toFloat64(point["y"])
 		owns, _ := point["hit"].(bool)

@@ -37,6 +37,12 @@ type fakeCDPServer struct {
 	viewportHeight   int
 	viewportParams   map[string]interface{}
 	foreground       bool
+	foregroundCalls  int
+	motionChecks     int
+	hitTests         int
+	hideOnHit        int
+	runtimeEnabled   bool
+	networkEnabled   bool
 }
 
 func newFakeCDPServer(t *testing.T) *fakeCDPServer {
@@ -86,6 +92,7 @@ func newFakeCDPServer(t *testing.T) *fakeCDPServer {
 			case "Page.bringToFront":
 				result.mu.Lock()
 				result.foreground = true
+				result.foregroundCalls++
 				result.mu.Unlock()
 			case "Emulation.setDeviceMetricsOverride":
 				result.mu.Lock()
@@ -118,9 +125,14 @@ func newFakeCDPServer(t *testing.T) *fakeCDPServer {
 						value, kind = map[string]interface{}{"x": 12, "y": 34}, "object"
 					}
 				case strings.Contains(expression, "getAnimations"):
+					result.motionChecks++
 					value = false
 				case strings.Contains(expression, "return {x,y,hit:"):
-					value, kind = map[string]interface{}{"x": 10, "y": 20, "hit": true}, "object"
+					result.hitTests++
+					if result.hitTests == result.hideOnHit {
+						result.foreground = false
+					}
+					value, kind = map[string]interface{}{"x": 10, "y": 20, "hit": true, "hidden": !result.foreground}, "object"
 				case strings.Contains(expression, "const state={seen:false}"):
 					result.clickObserved = false
 				case strings.Contains(expression, "return state.seen===true"):
@@ -150,15 +162,22 @@ func newFakeCDPServer(t *testing.T) *fakeCDPServer {
 				}
 				result.mu.Unlock()
 				response["result"] = map[string]interface{}{"result": map[string]interface{}{"type": kind, "value": value}}
-			case "Runtime.enable":
-				emitConsole = true
+			case "Runtime.enable", "Runtime.disable":
+				result.mu.Lock()
+				result.runtimeEnabled = command.Method == "Runtime.enable"
+				emitConsole = result.runtimeEnabled
+				result.mu.Unlock()
+			case "Network.enable", "Network.disable":
+				result.mu.Lock()
+				result.networkEnabled = command.Method == "Network.enable"
+				result.mu.Unlock()
 			case "Input.dispatchMouseEvent", "Input.dispatchKeyEvent", "Input.insertText":
 				result.mu.Lock()
 				result.inputEvents++
 				if command.Method == "Input.dispatchMouseEvent" && command.Params["type"] == "mouseReleased" {
 					result.clickObserved = true
 					result.mouseReleases++
-					if result.acknowledgeClick {
+					if result.acknowledgeClick && result.runtimeEnabled {
 						emitBinding = result.clickBinding
 					}
 					if result.loseClickMarker {
@@ -350,6 +369,52 @@ func TestRunWithDirectCDPBackend(t *testing.T) {
 	if fake.viewportWidth != 1280 || fake.viewportHeight != 720 {
 		t.Fatalf("viewport=%dx%d, wanted 1280x720", fake.viewportWidth, fake.viewportHeight)
 	}
+	require.Equal(t, 1, fake.motionChecks)
+	require.Equal(t, 1, fake.foregroundCalls)
+	require.Equal(t, 4, fake.hitTests, "two stable points both before and after hover")
+	require.Equal(t, 3, fake.inputEvents, "move, press, release")
+}
+
+func TestDirectClickRefocusesAfterAnotherTargetTakesOver(t *testing.T) {
+	fake := newFakeCDPServer(t)
+	fake.hideOnHit = 3 // First sample after the mouse move.
+	driver, err := newDirectCDPDriver(fake.server.URL)
+	require.NoError(t, err)
+	defer driver.Quit()
+	element, err := driver.FindElement(selenium.ByCSSSelector, "#submit")
+	require.NoError(t, err)
+	require.NoError(t, element.Click())
+	fake.mu.Lock()
+	defer fake.mu.Unlock()
+	require.Equal(t, 1, fake.motionChecks)
+	require.Equal(t, 2, fake.foregroundCalls)
+	require.Equal(t, 5, fake.hitTests, "discard the hidden sample and recheck stability")
+	require.Equal(t, 1, fake.mouseReleases)
+}
+
+func TestCaptureStopKeepsDirectClickProofForNavigation(t *testing.T) {
+	fake := newFakeCDPServer(t)
+	fake.loseClickMarker = true
+	fake.acknowledgeClick = true
+	driver, err := newDirectCDPDriver(fake.server.URL)
+	require.NoError(t, err)
+	defer driver.Quit()
+	ctx := endly.New().NewContext(nil)
+	defer ctx.Close()
+	putSession(ctx, "proof", &Session{SessionID: "proof", driver: driver, Backend: "cdp", Browser: ChromeBrowser})
+	svc := &service{}
+	_, err = svc.captureStart(ctx, &CaptureStartRequest{SessionID: "proof"})
+	require.NoError(t, err)
+	_, err = svc.captureStop(ctx, &CaptureStopRequest{SessionID: "proof"})
+	require.NoError(t, err)
+	element, err := driver.FindElement(selenium.ByCSSSelector, "#submit")
+	require.NoError(t, err)
+	require.NoError(t, element.Click())
+	fake.mu.Lock()
+	defer fake.mu.Unlock()
+	require.False(t, fake.networkEnabled)
+	require.True(t, fake.runtimeEnabled)
+	require.Equal(t, 1, fake.mouseReleases, "a replaced document must not trigger another click")
 }
 
 func TestDirectCDPNativeEditingKeys(t *testing.T) {

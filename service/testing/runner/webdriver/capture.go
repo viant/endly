@@ -749,7 +749,8 @@ func capBody(body string, base64Encoded bool, maxBytes int) *CapturedBody {
 	}
 	truncated := false
 	if len(body) > maxBytes {
-		body = body[:maxBytes]
+		// The retained prefix must not pin the entire decoded response.
+		body = strings.Clone(body[:maxBytes])
 		truncated = true
 	}
 	return &CapturedBody{Encoding: encoding, Data: body, Truncated: truncated}

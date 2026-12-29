@@ -97,7 +97,11 @@ func (s *service) captureStop(context *endly.Context, request *CaptureStopReques
 	}
 	if sess.driver != nil && strings.EqualFold(sess.Browser, ChromeBrowser) {
 		_, _ = executeSessionCDP(sess, "Network.disable", map[string]any{})
-		_, _ = executeSessionCDP(sess, "Runtime.disable", map[string]any{})
+		// Direct CDP enables Runtime for the life of the target. Native click
+		// acknowledgements still need Runtime.bindingCalled after capture stops.
+		if sess.Backend != "cdp" {
+			_, _ = executeSessionCDP(sess, "Runtime.disable", map[string]any{})
+		}
 	}
 	return &CaptureStopResponse{
 		SessionID: sess.SessionID,
