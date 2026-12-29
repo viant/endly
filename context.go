@@ -48,8 +48,24 @@ type Context struct {
 	udfs    data.Map
 	Logging *bool
 	toolbox.Context
-	cloned []*Context
-	closed int32
+	lifetime atomic.Pointer[contextLifetime]
+}
+
+// A parent must close its children, but keeping every child Context also
+// pins its state, listener, service values and event history for the session.
+// Keep only the close tree. A deferred function can still own its resources.
+type contextLifetime struct {
+	closed   atomic.Bool
+	children []*contextLifetime
+	deferred *[]func()
+}
+
+func (c *Context) lifecycle() *contextLifetime {
+	if life := c.lifetime.Load(); life != nil {
+		return life
+	}
+	c.lifetime.CompareAndSwap(nil, &contextLifetime{})
+	return c.lifetime.Load()
 }
 
 func (c *Context) Background() context.Context {
@@ -110,21 +126,29 @@ func (c *Context) SetListener(listener msg.Listener) {
 
 // IsClosed returns true if it is closed.
 func (c *Context) IsClosed() bool {
-	return atomic.LoadInt32(&c.closed) == 1
+	return c.lifecycle().closed.Load()
 }
 
 // Clone clones the context.
 func (c *Context) Clone() *Context {
-	if len(c.cloned) == 0 {
-		c.cloned = make([]*Context, 0)
-	}
+	state := NewDefaultState(c)
+	state.Apply(c.state)
+	return c.cloneWithState(state)
+}
+
+// CloneWithSharedState shares the parent's state map while preserving the
+// usual child cleanup lifecycle. Use it only for synchronous scopes.
+func (c *Context) CloneWithSharedState() *Context {
+	return c.cloneWithState(c.State())
+}
+
+func (c *Context) cloneWithState(state data.Map) *Context {
 	result := &Context{}
 	result.context = c.Background()
 	result.actionPolicy = c.actionPolicy
 	result.Wait = &sync.WaitGroup{}
 	result.Context = c.Context.Clone()
-	result.state = NewDefaultState(c)
-	result.state.Apply(c.state)
+	result.state = state
 	result.SessionID = c.SessionID
 	result.Listener = c.Listener
 	result.CLIEnabled = c.CLIEnabled
@@ -133,7 +157,11 @@ func (c *Context) Clone() *Context {
 	for k, v := range c.AsyncUnsafeKeys {
 		result.AsyncUnsafeKeys[k] = v
 	}
-	c.cloned = append(c.cloned, result)
+	parent, child := c.lifecycle(), result.lifecycle()
+	if result.Contains(deferFunctionsKey) {
+		result.GetInto(deferFunctionsKey, &child.deferred)
+	}
+	parent.children = append(parent.children, child)
 	return result
 }
 
@@ -222,6 +250,7 @@ func (c *Context) Deffer(functions ...func()) []func() {
 		c.GetInto(deferFunctionsKey, &result)
 	}
 	*result = append(*result, functions...)
+	c.lifecycle().deferred = result
 	_ = c.Put(deferFunctionsKey, &result)
 	return *result
 }
@@ -343,12 +372,18 @@ func (c *Context) AsRequest(serviceName, action string, source map[string]interf
 
 // Close closes this context, it executes all deferred function and set closed flag.
 func (c *Context) Close() {
-	atomic.StoreInt32(&c.closed, 1)
-	for _, context := range c.cloned {
-		context.Close()
+	c.lifecycle().close()
+}
+
+func (life *contextLifetime) close() {
+	life.closed.Store(true)
+	for _, child := range life.children {
+		child.close()
 	}
-	for _, function := range c.Deffer() {
-		function()
+	if life.deferred != nil {
+		for _, function := range *life.deferred {
+			function()
+		}
 	}
 }
 
@@ -358,6 +393,7 @@ func (c *Context) MakeAsyncSafe() *msg.Events {
 	// Cloned contexts inherit a pointer to the parent's deferred functions.
 	// Give each parallel action its own cleanup list.
 	c.Context.Remove(deferFunctionsKey)
+	c.lifecycle().deferred = nil
 	for k := range c.AsyncUnsafeKeys {
 		c.Context.Remove(k)
 	}

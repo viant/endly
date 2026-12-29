@@ -18,8 +18,7 @@ type workflowAssertionScope struct {
 }
 
 func newWorkflowAssertionScope(parent *endly.Context) *workflowAssertionScope {
-	ctx := parent.Clone()
-	ctx.SetState(parent.State())
+	ctx := parent.CloneWithSharedState()
 	ctx.Wait = parent.Wait
 	ctx.Source = parent.Source
 	ctx.Debugger = parent.Debugger
