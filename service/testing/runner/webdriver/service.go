@@ -2,6 +2,7 @@ package webdriver
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"github.com/viant/endly/model/msg"
@@ -76,6 +77,12 @@ func (s *service) addResultIfPresent(callResult []interface{}, result data.Map, 
 		switch actual := element.(type) {
 		case string:
 			responseData = actual
+		case json.RawMessage:
+			if len(actual) == 0 {
+				continue
+			}
+			// Preserve CDP results as JSON independently of the driver's buffer.
+			responseData = append(json.RawMessage(nil), actual...)
 		case []byte:
 			if utf8.Valid(actual) {
 				responseData = string(actual)

@@ -10,11 +10,35 @@ import (
 type cdpParameterRecorder struct {
 	method string
 	params map[string]interface{}
+	result json.RawMessage
 }
 
 func (r *cdpParameterRecorder) CDPCommand(method string, params map[string]interface{}) (json.RawMessage, error) {
 	r.method, r.params = method, params
-	return json.RawMessage(`{}`), nil
+	return r.result, nil
+}
+
+func TestCDPCommandJSONResult(t *testing.T) {
+	for _, payload := range []string{`{}`, `{"success":true}`} {
+		recorder := &cdpParameterRecorder{result: json.RawMessage(payload)}
+		response := &ServiceCallResponse{Data: make(map[string]interface{})}
+		call := &MethodCall{Method: "CDPCommand", Parameters: []interface{}{"Network.enable", map[string]interface{}{}}}
+		require.NoError(t, (&service{}).call(nil, recorder, call, response, "command"))
+
+		// Reusing the driver's buffer must not corrupt the captured response.
+		recorder.result[0] = '!'
+		encoded, err := json.Marshal(response.Data)
+		require.NoError(t, err)
+		require.JSONEq(t, `{"command":`+payload+`}`, string(encoded))
+	}
+}
+
+func TestEmptyCDPResultIsAbsent(t *testing.T) {
+	for _, raw := range []json.RawMessage{nil, {}} {
+		response := &ServiceCallResponse{Data: make(map[string]interface{})}
+		require.False(t, (&service{}).addResultIfPresent([]interface{}{raw}, response.Data, "command"))
+		require.Empty(t, response.Data)
+	}
 }
 
 func TestCallMethodCDPEmptyWorkflowObject(t *testing.T) {
