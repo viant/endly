@@ -1023,7 +1023,25 @@ return true;`)
 		if err != nil {
 			return err
 		}
-		if _, err := e.evaluate(fmt.Sprintf(`const key=%q, binding=%q, target=this;const state={seen:false};state.guard=event=>{if(!event.composedPath().includes(target)){event.preventDefault();event.stopImmediatePropagation();return;}if(event.type==='click'){state.seen=true;window[binding]('click');}};window[key]=state;for(const type of ['pointerdown','mousedown','mouseup','click'])window.addEventListener(type,state.guard,true);return true;`, marker, binding)); err != nil {
+		// Only guard the native dispatch. An application handler can click a
+		// download link before the next CDP round trip removes this listener.
+		if _, err := e.evaluate(fmt.Sprintf(`const key=%q, binding=%q, target=this;
+const state={seen:false};
+state.guard=event=>{
+  if(state.seen || !event.isTrusted) return;
+  if(!event.composedPath().includes(target)){
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    return;
+  }
+  if(event.type==='click'){
+    state.seen=true;
+    window[binding]('click');
+  }
+};
+window[key]=state;
+for(const type of ['pointerdown','mousedown','mouseup','click'])window.addEventListener(type,state.guard,true);
+return true;`, marker, binding)); err != nil {
 			release()
 			return err
 		}

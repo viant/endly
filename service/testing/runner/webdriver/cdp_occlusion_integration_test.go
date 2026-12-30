@@ -5,9 +5,12 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/stretchr/testify/require"
 	"github.com/tebeka/selenium"
 )
 
@@ -62,6 +65,14 @@ func TestLiveDirectClickDoesNotActivateDisplacedNeighbour(t *testing.T) {
 	if address == "" {
 		t.Skip("ENDLY_CHROME_DEBUGGER_ADDRESS was not set")
 	}
+	driver, err := newDirectCDPDriver(address)
+	require.NoError(t, err)
+	defer driver.Quit()
+	checkDisplacedNeighbour(t, driver)
+}
+
+func checkDisplacedNeighbour(t *testing.T, driver *directCDPDriver) {
+	t.Helper()
 	page := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		fmt.Fprint(w, `<!doctype html><body>
 <button id="target" style="position:fixed;left:20px;top:80px;width:120px;height:40px" onclick="targetClicks++">Target</button>
@@ -72,12 +83,7 @@ document.elementFromPoint=(x,y)=>{const found=hit(x,y);if(found?.id==='target'&&
 </script>`)
 	}))
 	defer page.Close()
-	driver, err := newDirectCDPDriver(address)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer driver.Quit()
-	if err = driver.Get(page.URL); err != nil {
+	if err := driver.Get(page.URL); err != nil {
 		t.Fatal(err)
 	}
 	target, err := driver.FindElement(selenium.ByCSSSelector, "#target")
@@ -102,4 +108,52 @@ document.elementFromPoint=(x,y)=>{const found=hit(x,y);if(found?.id==='target'&&
 	if err != nil || fmt.Sprint(counts) != "[1 1]" {
 		t.Fatalf("click guard survived its invocation: %v %v", counts, err)
 	}
+}
+
+func TestIsolatedClickGuardLive(t *testing.T) {
+	dir := t.TempDir()
+	driver, err := connectCDP(t.Context(), startIsolatedTestChrome(t), true, dir)
+	require.NoError(t, err)
+	defer driver.Quit()
+	t.Run("displaced neighbour", func(t *testing.T) {
+		checkDisplacedNeighbour(t, driver)
+	})
+	t.Run("download from trusted click", func(t *testing.T) {
+		// Trigger the hidden anchor synchronously so the click occurs before
+		// the driver's next CDP round trip, even on a fast machine.
+		page := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			fmt.Fprint(w, `<!doctype html><button id="export">Export</button>
+<script>
+let count = 0;
+document.querySelector('#export').onclick = event => {
+  if (!event.isTrusted) return;
+  const link = document.createElement('a');
+  link.download = 'rows.csv';
+  link.href = URL.createObjectURL(new Blob(['row\n' + ++count], {type:'text/csv'}));
+  link.hidden = true;
+  document.body.appendChild(link);
+  link.onclick = () => document.title = 'download ' + count;
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(link.href), 0);
+};
+</script>`)
+		}))
+		defer page.Close()
+		require.NoError(t, driver.Get(page.URL))
+		button, err := driver.FindElement(selenium.ByCSSSelector, "#export")
+		require.NoError(t, err)
+		filename := filepath.Join(dir, "rows.csv")
+		for i := 1; i <= 2; i++ {
+			require.NoError(t, button.Click())
+			title, err := driver.Title()
+			require.NoError(t, err)
+			require.Equal(t, fmt.Sprintf("download %d", i), title)
+			require.Eventually(t, func() bool {
+				data, err := os.ReadFile(filename)
+				return err == nil && string(data) == fmt.Sprintf("row\n%d", i)
+			}, 5*time.Second, 25*time.Millisecond)
+			require.NoError(t, os.Remove(filename))
+		}
+	})
 }

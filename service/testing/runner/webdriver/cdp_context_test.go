@@ -37,7 +37,8 @@ func TestIsolatedSessionOptions(t *testing.T) {
 }
 
 // Set ENDLY_TEST_CHROME to a Chrome executable. Never attach to a user's profile.
-func TestIsolatedSessionsLive(t *testing.T) {
+func startIsolatedTestChrome(t *testing.T) string {
+	t.Helper()
 	binary := os.Getenv("ENDLY_TEST_CHROME")
 	if binary == "" {
 		t.Skip("set ENDLY_TEST_CHROME to run the headless integration test")
@@ -45,7 +46,7 @@ func TestIsolatedSessionsLive(t *testing.T) {
 	profile := t.TempDir()
 	cmd := exec.Command(binary, "--headless=new", "--no-first-run", "--no-default-browser-check", "--disable-background-networking", "--user-data-dir="+profile, "--remote-debugging-port=0", "about:blank")
 	require.NoError(t, cmd.Start())
-	defer func() { _ = cmd.Process.Signal(os.Interrupt); _ = cmd.Wait() }()
+	t.Cleanup(func() { _ = cmd.Process.Signal(os.Interrupt); _ = cmd.Wait() })
 	var address string
 	require.Eventually(t, func() bool {
 		data, err := os.ReadFile(filepath.Join(profile, "DevToolsActivePort"))
@@ -55,6 +56,11 @@ func TestIsolatedSessionsLive(t *testing.T) {
 		address = "127.0.0.1:" + strings.Split(string(data), "\n")[0]
 		return true
 	}, 15*time.Second, 25*time.Millisecond)
+	return address
+}
+
+func TestIsolatedSessionsLive(t *testing.T) {
+	address := startIsolatedTestChrome(t)
 	var arrivals atomic.Int32
 	both := make(chan struct{})
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
