@@ -1,6 +1,11 @@
 package http
 
-import "github.com/viant/toolbox/bridge"
+import (
+	"sync/atomic"
+	"time"
+
+	"github.com/viant/toolbox/bridge"
+)
 
 // HTTPResponses represents HTTPResponses
 type HTTPResponses struct {
@@ -8,4 +13,6 @@ type HTTPResponses struct {
 	Responses []*bridge.HttpResponse
 	Index     uint32
 	rpcBodies []rpcResponse
+	delays    []time.Duration
+	attempts  atomic.Uint64
 }

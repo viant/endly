@@ -33,8 +33,6 @@ func (h *httpHandler) ServeHTTP(writer http.ResponseWriter, request *http.Reques
 
 func getServerHandler(httpServer *http.Server, httpHandler *httpHandler, trips *HTTPServerTrips) func(writer http.ResponseWriter, request *http.Request) {
 	return func(writer http.ResponseWriter, request *http.Request) {
-		trips.Mutex.Lock()
-		defer trips.Mutex.Unlock()
 		if atomic.LoadInt32(&httpHandler.running) == 0 {
 			return
 		}
@@ -55,14 +53,21 @@ func getServerHandler(httpServer *http.Server, httpHandler *httpHandler, trips *
 			http.Error(writer, "mock request did not match a recorded response", http.StatusNotFound)
 			return
 		}
+		// Count matched attempts, including exhausted sequences and clients
+		// that disconnect before a delayed response can be sent.
+		trips.Mutex.Lock()
+		responses.attempts.Add(1)
 		index := responses.Index
 		if int(index) >= len(responses.Responses) {
 			if !trips.Rotate {
+				trips.Mutex.Unlock()
 				http.NotFound(writer, request)
 				return
 			}
 			index = 0
 		}
+		responses.Index = index + 1
+		trips.Mutex.Unlock()
 		response := responses.Responses[index]
 		var body []byte
 		if idx.jsonRPC {
@@ -74,7 +79,6 @@ func getServerHandler(httpServer *http.Server, httpHandler *httpHandler, trips *
 		} else if response.Body != "" {
 			body, _ = util.FromPayload(response.Body)
 		}
-		responses.Index = index + 1
 		for k, headerValues := range response.Header {
 			for _, headerValue := range headerValues {
 				writer.Header().Set(k, headerValue)
@@ -84,7 +88,11 @@ func getServerHandler(httpServer *http.Server, httpHandler *httpHandler, trips *
 			writer.Header().Del("Content-Length")
 		}
 
-		if delay := time.Duration(atomic.LoadInt64(&httpHandler.thinkTime)); delay > 0 {
+		delay := time.Duration(atomic.LoadInt64(&httpHandler.thinkTime))
+		if int(index) < len(responses.delays) && responses.delays[index] >= 0 {
+			delay = responses.delays[index]
+		}
+		if delay > 0 {
 			timer := time.NewTimer(delay)
 			defer timer.Stop()
 			select {

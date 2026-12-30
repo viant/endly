@@ -2,9 +2,12 @@ package http
 
 import (
 	"fmt"
+	"slices"
+	"strconv"
+	"strings"
+
 	"github.com/viant/endly"
 	"github.com/viant/endly/model/location"
-	"strconv"
 )
 
 const (
@@ -18,6 +21,34 @@ type service struct {
 	servers map[int]*Server
 }
 
+func (s *service) count(req *CountRequest) (*CountResponse, error) {
+	if req.Method == "" || !strings.HasPrefix(req.URL, "/") {
+		return nil, fmt.Errorf("count requires a method and request URI")
+	}
+	s.Mutex().Lock()
+	defer s.Mutex().Unlock()
+	server := s.servers[req.Port]
+	if server == nil {
+		return nil, fmt.Errorf("endpoint at %d not found", req.Port)
+	}
+	if !slices.Contains(server.indexKeys, MethodKey) || !slices.Contains(server.indexKeys, URLKey) {
+		return nil, fmt.Errorf("count requires both Method and URL in indexKeys")
+	}
+	var result *CountResponse
+	for _, group := range server.trips {
+		if group.Request.Method == req.Method && stripProtoAndHost(group.Request.URL) == req.URL {
+			if result == nil {
+				result = &CountResponse{}
+			}
+			result.Count += group.attempts.Load()
+		}
+	}
+	if result == nil {
+		return nil, fmt.Errorf("no recording for this method and request URI")
+	}
+	return result, nil
+}
+
 func (s *service) shutdown(context *endly.Context, req *ShutdownRequest) (interface{}, error) {
 	s.Mutex().Lock()
 	defer s.Mutex().Unlock()
@@ -27,6 +58,7 @@ func (s *service) shutdown(context *endly.Context, req *ShutdownRequest) (interf
 	}
 	err := server.Shutdown(context.Background())
 	if err == nil {
+		server.files.close()
 		delete(s.servers, req.Port)
 		state := s.State()
 		state.Put(ServiceID+":"+strconv.Itoa(req.Port), nil)
@@ -39,6 +71,9 @@ func (s *service) listen(context *endly.Context, request *ListenRequest) (*Liste
 	if request.BaseDirectory != "" {
 		request.BaseDirectory = location.NewResource(state.ExpandAsText(request.BaseDirectory)).Path()
 	}
+	if request.Files != nil {
+		request.Files.Directory = state.ExpandAsText(request.Files.Directory)
+	}
 	key := ServiceID + ":" + strconv.Itoa(request.Port)
 	s.Mutex().Lock()
 	defer s.Mutex().Unlock()
@@ -47,9 +82,12 @@ func (s *service) listen(context *endly.Context, request *ListenRequest) (*Liste
 	value := serviceState.Get(key)
 	if value != nil {
 		if response = value.(*ListenResponse); response != nil {
+			server := s.servers[request.Port]
+			if server == nil || !server.files.matches(request.Host, request.Files) {
+				return nil, fmt.Errorf("shut down the existing listener before changing its file route")
+			}
 			if request.Replace {
-				server := s.servers[request.Port]
-				if server == nil || server.bindHost != request.Host {
+				if server.bindHost != request.Host {
 					return nil, fmt.Errorf("replacement requires the existing listener bind host")
 				}
 				trips := request.AsHTTPServerTrips()
@@ -65,7 +103,7 @@ func (s *service) listen(context *endly.Context, request *ListenRequest) (*Liste
 	}
 	trips := request.AsHTTPServerTrips()
 
-	server, err := startServer(request.Host, request.Port, trips, request.RequestTemplate, request.ResponseTemplate)
+	server, err := startServer(request.Host, request.Port, trips, request.RequestTemplate, request.ResponseTemplate, request.Files)
 	if err != nil {
 		return nil, err
 	}
@@ -80,6 +118,7 @@ func (s *service) listen(context *endly.Context, request *ListenRequest) (*Liste
 		defer s.Mutex().Unlock()
 		if s.servers[request.Port] == server {
 			_ = server.Close()
+			server.files.close()
 			delete(s.servers, request.Port)
 			state := s.State()
 			state.Put(key, nil)
@@ -107,6 +146,21 @@ func (s *service) registerRoutes() {
 			return nil, fmt.Errorf("unsupported request type: %T", request)
 		},
 	},
+		&endly.Route{
+			Action: "count",
+			RequestInfo: &endly.ActionInfo{
+				Description: "read matched request attempts without advancing replay",
+			},
+			RequestProvider:  func() interface{} { return &CountRequest{} },
+			ResponseProvider: func() interface{} { return &CountResponse{} },
+			Handler: func(_ *endly.Context, request interface{}) (interface{}, error) {
+				req, ok := request.(*CountRequest)
+				if !ok {
+					return nil, fmt.Errorf("unsupported request type: %T", request)
+				}
+				return s.count(req)
+			},
+		},
 		&endly.Route{
 			Action: "append",
 			RequestInfo: &endly.ActionInfo{

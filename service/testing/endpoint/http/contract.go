@@ -10,11 +10,19 @@ type ListenRequest struct {
 	Host             string `description:"optional bind host; use 127.0.0.1 for local mocks; empty preserves all-interface binding"`
 	Port             int
 	Rotate           bool
-	Replace          bool     `description:"replace recorded trips and reset replay positions on an existing listener; default false preserves idempotent reuse; bind host cannot change"`
-	RequestTemplate  string   `description:"request file loading template, default: %02d-req.json"`
-	ResponseTemplate string   `description:"response file loading template, default: %02d-resp.json"`
-	BaseDirectory    string   `required:"true" description:"location with replay files (could be generate by https://github.com/viant/toolbox/blob/master/bridge/http_bridge_recording_util.go#L81"`
-	IndexKeys        []string `description:"recorded request matching keys, default Method,URL,Body,Cookie,Content-Type. Use JSONRPC instead of Body to correlate JSON-RPC 2.0 IDs"`
+	Replace          bool       `description:"replace recorded trips and reset replay positions on an existing listener; default false preserves idempotent reuse; bind host cannot change"`
+	RequestTemplate  string     `description:"request file loading template, default: %02d-req.json"`
+	ResponseTemplate string     `description:"response file loading template, default: %02d-resp.json"`
+	BaseDirectory    string     `description:"directory with recorded HTTP requests and responses"`
+	IndexKeys        []string   `description:"recorded request matching keys, default Method,URL,Body,Cookie,Content-Type. Use JSONRPC instead of Body to correlate JSON-RPC 2.0 IDs"`
+	Files            *FileRoute `description:"optional read-only directory served under an explicit prefix on a loopback IP listener"`
+}
+
+// FileRoute reserves a URL subtree for local files on a loopback listener.
+type FileRoute struct {
+	Prefix     string   `description:"URL path beginning and ending with a slash, for example /media/"`
+	Directory  string   `description:"local directory containing regular files"`
+	Extensions []string `description:"optional file extension allowlist without leading dots"`
 }
 
 // ListenResponse represents HTTP endpoint listen response with indexed trips
@@ -37,7 +45,7 @@ func (r ListenRequest) Validate() error {
 	if r.Port == 0 {
 		return errors.New("port was empty")
 	}
-	return nil
+	return r.Files.validate(r.Host)
 }
 
 // AsHTTPServerTrips return a new HTTP trips.
@@ -57,6 +65,17 @@ func (r ListenRequest) AsHTTPServerTrips() *HTTPServerTrips {
 // ShutdownRequest represent http endpoint shutdown request
 type ShutdownRequest struct {
 	Port int
+}
+
+// CountRequest reads the attempts for a declared method and exact request URI.
+type CountRequest struct {
+	Port   int
+	Method string
+	URL    string `description:"exact path and query string, including the leading slash"`
+}
+
+type CountResponse struct {
+	Count uint64
 }
 
 type AppendRequest struct {

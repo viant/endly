@@ -24,6 +24,7 @@ type Server struct {
 	requestTemplate  string
 	responseTemplate string
 	bindHost         string
+	files            *fileHandler
 }
 
 // Replace installs a fully loaded recording without releasing the listening
@@ -58,10 +59,10 @@ func (s *Server) Append(trips *HTTPServerTrips) {
 
 // StartServer starts http request, the server has ability to replay recorded  HTTP trips with https://github.com/viant/toolbox/blob/master/bridge/http_bridge_recording_util.go#L82
 func StartServer(port int, trips *HTTPServerTrips, reqTemplate, respTemplate string) (*Server, error) {
-	return startServer("", port, trips, reqTemplate, respTemplate)
+	return startServer("", port, trips, reqTemplate, respTemplate, nil)
 }
 
-func startServer(host string, port int, trips *HTTPServerTrips, reqTemplate, respTemplate string) (*Server, error) {
+func startServer(host string, port int, trips *HTTPServerTrips, reqTemplate, respTemplate string, files *FileRoute) (*Server, error) {
 	err := trips.Init(reqTemplate, respTemplate)
 	if err != nil {
 		return nil, fmt.Errorf("failed to start http server :%v, %v", port, err)
@@ -88,6 +89,14 @@ func startServer(host string, port int, trips *HTTPServerTrips, reqTemplate, res
 		return nil, fmt.Errorf("failed to start http server on port %v: %w", port, err)
 	}
 	server.Addr = listener.Addr().String()
+	if files != nil {
+		server.files, err = files.open(host, server.Addr, httpHandler)
+		if err != nil {
+			_ = listener.Close()
+			return nil, err
+		}
+		server.Handler = server.files
+	}
 	go func() {
 		_ = server.Server.Serve(listener)
 		atomic.StoreInt32(&httpHandler.running, 0)

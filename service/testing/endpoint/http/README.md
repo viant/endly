@@ -2,7 +2,8 @@
 
 | Service Id | Action | Description | Request | Response |
 | --- | --- | --- | --- | --- | 
-| http/endpoint | listen | listen on specified port to replay recorded HTTP conversation | [ListenRequest](service_contract.go) | [ListenResponse](service_contract.go) | 
+| http/endpoint | listen | Replay recorded HTTP requests or serve local files | [ListenRequest](contract.go) | [ListenResponse](contract.go) |
+| http/endpoint | count | Read the attempt count for a recorded route | [CountRequest](contract.go) | [CountResponse](contract.go) |
 
 This service enable capturing and replaying HTTP traffic to simulate 3rd party dependency.
 
@@ -81,6 +82,64 @@ Start your workflow
 ```bash
 endly -r=inline -m=true
 ```
+
+### Local files
+
+Use a dedicated directory created by the workflow. Files created after
+startup are immediately available. The listener can also replay recordings
+outside the reserved prefix.
+
+```yaml
+action: http/endpoint:listen
+host: 127.0.0.1
+port: $port
+files:
+  prefix: /media/
+  directory: ${runRoot}/public
+  extensions: [png, jpg, mp4]
+```
+
+File routes require a literal loopback bind address and a non-root prefix
+with leading and trailing slashes. Requests must use the listener's IP and
+port. Keep credentials and metadata outside the served directory. The
+optional extension allowlist is case-insensitive. Omitting it permits all
+regular files except hidden paths. Directories and symlink escapes return
+404. GET and HEAD support MIME types, byte ranges and If-Modified-Since.
+Repeat the same file configuration when replacing recordings. Shut down
+the endpoint before changing the file route.
+
+### Delayed responses and attempt counts
+
+Set `DelayMs` on an individual numbered response to delay only that reply.
+For example, a first response can wait while subsequent requests complete.
+
+```json
+{"Code": 200, "Body": "first", "DelayMs": 800}
+```
+
+The optional value is a nonnegative integer in milliseconds. An explicit
+zero bypasses the listener's Think-Time-Ms setting. Client cancellation
+interrupts the delay and consumes the selected response.
+
+```yaml
+pipeline:
+  observed:
+    action: http/endpoint:count
+    port: $port
+    method: GET
+    url: /items?page=1
+  verify:
+    action: validator:assert
+    actual: $observed.Count
+    expect: 2
+```
+
+Use both `Method` and `URL` in the listener's index keys. The count covers
+matched attempts for the exact method, path and query across all recorded
+header and body variants. It includes pending, canceled and exhausted attempts.
+Reading the count leaves the cursor unchanged. Rotation retains the count,
+replacement resets it, and append resets only the keys it overwrites.
+An undeclared route returns an error. File requests are outside replay.
 
 ### JSON-RPC replay
 
