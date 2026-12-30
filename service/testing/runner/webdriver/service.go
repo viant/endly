@@ -1,6 +1,7 @@
 package webdriver
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -81,7 +82,7 @@ func (s *service) addResultIfPresent(callResult []interface{}, result data.Map, 
 			if len(actual) == 0 {
 				continue
 			}
-			// Preserve CDP results as JSON independently of the driver's buffer.
+			// Non-CDP methods may still return opaque raw JSON.
 			responseData = append(json.RawMessage(nil), actual...)
 		case []byte:
 			if utf8.Valid(actual) {
@@ -442,7 +443,28 @@ func (s *service) callMethod(owner interface{}, methodName string, response *Ser
 			return err
 		}
 	}
+	if methodName == "CDPCommand" {
+		if raw, ok := response.Result[0].(json.RawMessage); ok {
+			response.Result[0], err = decodeCDPResult(raw)
+			return err
+		}
+	}
 	return nil
+}
+
+// Decode before the response reaches either assertions or workflow state.
+// RawMessage otherwise behaves like a slice of bytes during path traversal.
+func decodeCDPResult(raw json.RawMessage) (interface{}, error) {
+	if len(raw) == 0 {
+		return nil, nil
+	}
+	decoder := json.NewDecoder(bytes.NewReader(raw))
+	decoder.UseNumber()
+	var result map[string]interface{}
+	if !utf8.Valid(raw) || !json.Valid(raw) || decoder.Decode(&result) != nil || result == nil {
+		return nil, errors.New("invalid CDP result: expected a JSON object")
+	}
+	return result, nil
 }
 
 func (s *service) callWebDriver(context *endly.Context, request *WebDriverCallRequest) (*ServiceCallResponse, error) {
