@@ -226,8 +226,15 @@ func (s *CaptureState) Drain(sess *Session) {
 	s.drain(sess, false)
 }
 
-// DrainNow is used at explicit capture boundaries. Periodic polling may be
-// throttled, but stop/export must not discard a newly completed transaction.
+// Chrome can discard the previous document's response bodies on navigation.
+// Read queued completions while their request IDs are still valid.
+func (sess *Session) captureBeforeNavigation() {
+	if capture := sess.Capture; capture != nil {
+		capture.DrainNow(sess)
+	}
+}
+
+// DrainNow bypasses the periodic polling throttle at capture boundaries.
 func (s *CaptureState) DrainNow(sess *Session) {
 	s.drain(sess, true)
 }

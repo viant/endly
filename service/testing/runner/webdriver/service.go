@@ -461,6 +461,10 @@ func (s *service) callWebDriver(context *endly.Context, request *WebDriverCallRe
 	if key == "" {
 		key = request.Call.Method
 	}
+	switch request.Call.Method {
+	case "Get", "Refresh", "Back", "Forward":
+		session.captureBeforeNavigation()
+	}
 	return response, s.call(context, session.driver, request.Call, response, key)
 }
 
@@ -1552,6 +1556,7 @@ func (s *service) getWithGuard(context *endly.Context, session *Session, URL str
 	if err := session.driver.SetPageLoadTimeout(time.Duration(nav.TimeoutMs) * time.Millisecond); err != nil {
 		return report, fmt.Errorf("set page-load timeout: %w", err)
 	}
+	session.captureBeforeNavigation()
 	err := session.driver.Get(URL)
 	if err != nil {
 		if !isPageLoadTimeout(err) {

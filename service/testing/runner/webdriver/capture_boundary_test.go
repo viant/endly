@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 	"github.com/tebeka/selenium"
@@ -62,4 +63,45 @@ func TestCaptureStartRejectsAnUnverifiableCDPBoundary(t *testing.T) {
 	_, err := (&service{}).captureStart(ctx, &CaptureStartRequest{SessionID: "boundary"})
 	require.ErrorContains(t, err, "capture boundary")
 	require.Nil(t, sess.Capture)
+}
+
+type navigationCaptureDriver struct {
+	boundaryCaptureDriver
+	navigated bool
+}
+
+func (d *navigationCaptureDriver) SetPageLoadTimeout(time.Duration) error { return nil }
+func (d *navigationCaptureDriver) Get(string) error {
+	d.navigated = true
+	return nil
+}
+func (d *navigationCaptureDriver) CDPCommand(method string, params map[string]any) (json.RawMessage, error) {
+	if method == "Network.getResponseBody" && params["requestId"] == "previous" {
+		if d.navigated {
+			return nil, errors.New("previous document was discarded")
+		}
+		return json.RawMessage(`{"body":"reply"}`), nil
+	}
+	return json.RawMessage(`{}`), nil
+}
+
+func TestCaptureReadsCompletedBodyBeforeNavigation(t *testing.T) {
+	driver := &navigationCaptureDriver{}
+	driver.pending = map[selog.Type][]selog.Message{
+		selog.Performance: {
+			{Message: `{"message":{"method":"Network.requestWillBeSent","params":{"requestId":"previous","request":{"url":"https://example.test/one","method":"GET"}}}}`},
+			{Message: `{"message":{"method":"Network.loadingFinished","params":{"requestId":"previous","timestamp":2}}}`},
+		},
+	}
+	sess := &Session{driver: driver, Backend: "cdp", Browser: ChromeBrowser, Capture: newCaptureState(&CaptureStartRequest{})}
+	// The previous interaction just polled, so another periodic drain would skip these events.
+	sess.Capture.lastDrain = time.Now()
+	_, err := (&service{}).getWithGuard(nil, sess, "https://example.test/two", navigationWithDefaults(nil))
+	require.NoError(t, err)
+	require.True(t, driver.navigated)
+	sess.Capture.DrainNow(sess)
+	_, network := sess.Capture.Snapshot(10, false, true)
+	require.Len(t, network, 1)
+	require.NotNil(t, network[0].ResponseBody)
+	require.Equal(t, "reply", network[0].ResponseBody.Data)
 }
