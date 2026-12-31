@@ -25,7 +25,7 @@ require (
 	github.com/go-errors/errors v1.5.1
 	github.com/go-sql-driver/mysql v1.7.1
 	github.com/gocql/gocql v0.0.0-20200815110948-5378c8f664e9 // indirect
-	github.com/gomarkdown/markdown v0.0.0-20220310201231-552c6011c0b8
+	github.com/gomarkdown/markdown v0.0.0-20260724235538-61af6e1e6971
 	github.com/google/gops v0.3.23
 	github.com/google/uuid v1.6.0
 	github.com/gorilla/websocket v1.4.2
@@ -79,12 +79,12 @@ require (
 	github.com/viant/gosh v0.3.1-0.20261013193746-35150777a1dc
 	github.com/viant/parsly v0.3.3
 	github.com/viant/sqlx v0.26.1-0.20261020143731-b6b291346945
-	github.com/xuri/excelize/v2 v2.8.0
 	github.com/viant/toolbox v0.39.1-0.20261127225347-1cf2c7d94824
 	github.com/viant/xdatly/handler v0.0.0-20250418144853-029d9a05ae20
 	github.com/viant/xdatly/types/core v0.0.0-20250307183722-8c84fc717b52
 	github.com/viant/xdatly/types/custom v0.0.0-20240904221257-06e43f22d5f0
-	github.com/yuin/goldmark v1.4.13
+	github.com/xuri/excelize/v2 v2.8.0
+	github.com/yuin/goldmark v1.7.17
 	golang.org/x/term v0.44.0
 	gopkg.in/yaml.v3 v3.0.1
 	modernc.org/sqlite v1.21.2
